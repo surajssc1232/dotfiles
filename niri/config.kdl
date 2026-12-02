@@ -31,13 +31,16 @@ input {
 output "eDP-1" {
     mode "1920x1080@120"
     scale 1.2
-    position x=0 y=0
+    // Left of the Dell. Negative so the Dell stays at 0,0: Chromium/Helium on
+    // Wayland assume the window is at 0,0 and shove dialogs (e.g. "Leave site?")
+    // off-screen when the monitor they're on isn't at the origin.
+    position x=-1600 y=0
     variable-refresh-rate
 }
 output "HDMI-A-1" {
     mode "1920x1080@120"
     scale 1
-    position x=1600 y=0
+    position x=0 y=0
     variable-refresh-rate
 }
 
