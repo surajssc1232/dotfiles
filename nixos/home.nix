@@ -64,6 +64,7 @@
     mimeApps = {
       enable = true;
       defaultApplications = {
+        "application/x-appimage"    = [ "appimage-run.desktop" ];
         "application/x-bittorrent" = [ "org.qbittorrent.qBittorrent.desktop" ];
         "x-scheme-handler/magnet"   = [ "org.qbittorrent.qBittorrent.desktop" ];
         "x-scheme-handler/http"     = [ "helium.desktop" ];
@@ -95,6 +96,16 @@
         "application/epub+zip"      = [ "leaf.desktop" ];
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document" = [ "leaf.desktop" ];
       };
+    };
+
+    desktopEntries.appimage-runner = {
+      name = "AppImage Runner";
+      comment = "Run AppImage packages via appimage-run";
+      exec = "appimage-run %f";
+      terminal = false;
+      categories = [ "Utility" ];
+      mimeType = [ "application/x-appimage" ];
+      noDisplay = false; # show in launcher so users can see/launch it if needed
     };
 
     # leaf is a TUI and xdg-open ignores Terminal=true, so foot is launched

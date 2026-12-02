@@ -34,6 +34,10 @@
   programs.appimage = {
     enable = true;
     binfmt = true;
+    # extra libs some AppImages expect from the host (e.g. Epic Games Launcher needs libgpg-error)
+    package = pkgs.appimage-run.override {
+      extraPkgs = pkgs: [ pkgs.libgpg-error ];
+    };
   };
 
   nix.settings = {
@@ -710,6 +714,10 @@
   xdg.terminal-exec = {
     enable = true;
     settings.default = [ "foot.desktop" ];
+  };
+
+  xdg.portal = {
+    enable = true;
   };
 
   environment.systemPackages = with pkgs; [
