@@ -715,6 +715,7 @@
   environment.systemPackages = with pkgs; [
     acpi
     yt-dlp
+    pi-coding-agent
     # chiaki-ng's Qt Quick UI treats QT_STYLE_OVERRIDE (adwaita-dark, set in
     # home.nix) as a Qt Quick style, fails to find it and shows no window.
     (symlinkJoin {
