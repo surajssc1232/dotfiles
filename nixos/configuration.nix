@@ -709,7 +709,7 @@
 
             printf '%s\n' "$active" > "$out.tmp" && mv -f "$out.tmp" "$out"
           done
-        ''';
+        '';
         ExecStopPost = "${pkgs.coreutils}/bin/rm -f /run/keyd-layers";
       };
     };
@@ -744,6 +744,7 @@
       nerd-fonts.jetbrains-mono
       nerd-fonts.fira-code
       nerd-fonts.iosevka-term
+      nerd-fonts.iosevka-term-slab
       nerd-fonts.shure-tech-mono
       gohufont
     ];
