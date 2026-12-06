@@ -28,11 +28,24 @@ Singleton {
 
 	readonly property var player: {
 		const helium = Mpris.players.values.filter(p => (p.identity ?? "").toLowerCase().includes("helium"));
+		// Stick with the one already found while it exists: between tracks
+		// Chromium briefly reports an empty title, which must not drop it.
+		if (helium.indexOf(root.confirmed) !== -1) return root.confirmed;
 		const hit = helium.find(p => root.looksLikeSpotify(p));
 		if (hit) return hit;
 		return helium.indexOf(root.confirmed) !== -1 ? root.confirmed : null;
 	}
-	onPlayerChanged: if (player) confirmed = player
+	onPlayerChanged: if (player && player !== confirmed) Qt.callLater(() => root.confirmed = root.player)
+
+	// Account state, kept here so it survives the panel being rebuilt.
+	property bool loginChecked: false
+	property bool logged: false
+	property string userName: ""
+	property string product: ""
+
+	// Whether the card is opened out; remembered across restarts.
+	property bool expanded: Persist.get("spotifyExpanded", false)
+	onExpandedChanged: Persist.set("spotifyExpanded", expanded)
 
 	readonly property bool active: player !== null && (player.trackTitle ?? "") !== ""
 

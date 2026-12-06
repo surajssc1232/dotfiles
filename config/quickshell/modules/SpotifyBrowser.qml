@@ -24,10 +24,6 @@ PanelWindow {
 	readonly property string script: Quickshell.shellPath("scripts/spotify-api.py")
 
 	// ---- account ----
-	property bool checked: false
-	property bool logged: false
-	property string userName: ""
-	property string product: ""
 	property bool loggingIn: false
 
 	// ---- view ----
@@ -48,6 +44,7 @@ PanelWindow {
 	property string deviceName: ""
 	property int popularity: 0
 	property string nowId: ""
+	property var nowLinks: ({})         // artist_id, album_id, ctx_kind, ctx_id, ctx_name
 
 	readonly property var shown: root.detail ? root.detail.items : root.items
 
@@ -62,7 +59,7 @@ PanelWindow {
 	implicitHeight: Math.min(620, (screen?.height ?? 900) - Spotify.bottom - Config.barHeight - Config.barMargin * 3 - 8)
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
-	WlrLayershell.layer: WlrLayer.Top
+	WlrLayershell.layer: WlrLayer.Bottom
 	WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 	WlrLayershell.namespace: "spotify-browser"
 
@@ -70,13 +67,14 @@ PanelWindow {
 	Component {
 		id: request
 		Process {
+			id: proc
 			property var done
 			stdout: StdioCollector {
 				onStreamFinished: {
 					let r;
 					try { r = JSON.parse(text); } catch (e) { r = { ok: false, error: "bad reply" }; }
-					parent.done?.(r);
-					parent.destroy();
+					proc.done?.(r);
+					proc.destroy();
 				}
 			}
 		}
@@ -93,12 +91,12 @@ PanelWindow {
 
 	function checkLogin() {
 		api(["status"], r => {
-			root.checked = true;
-			root.logged = r.ok && r.logged;
-			root.userName = r.name ?? "";
-			root.product = r.product ?? "";
-			if (!r.ok) root.error = r.error;
-			if (root.logged) { root.load(); root.refreshNow(); }
+			Spotify.loginChecked = true;
+			Spotify.logged = r.ok && r.logged;
+			Spotify.userName = r.name ?? "";
+			Spotify.product = r.product ?? "";
+			if (!r.ok && !Spotify.logged) root.error = r.error;
+			if (Spotify.logged) { root.load(); root.refreshNow(); }
 		});
 	}
 
@@ -165,14 +163,95 @@ PanelWindow {
 		api(["enqueue", item.uri], r => r.ok ? root.say("Queued " + item.name) : root.say(r.error));
 	}
 
+	// ---- right-click menu ----
+	property var menuItem: null
+	property real menuX: 0
+	property real menuY: 0
+	property int menuSaved: -1          // -1 unknown, 0 no, 1 yes
+	property bool menuPlaylists: false  // showing the "add to playlist" list
+	property var mine: null             // your own playlists, fetched once
+
+	function openMenu(item, x: real, y: real) {
+		root.menuItem = item;
+		root.menuX = x;
+		root.menuY = y;
+		root.menuSaved = -1;
+		root.menuPlaylists = false;
+		if (item.kind === "track" && item.id)
+			api(["saved", item.id], r => { if (root.menuItem === item) root.menuSaved = r.ok && r.saved ? 1 : 0; });
+	}
+
+	// The playing track, shaped like a list row.
+	function nowItem(): var {
+		return {
+			kind: "track", id: root.nowId, uri: "spotify:track:" + root.nowId,
+			name: root.player?.trackTitle ?? "", sub: root.player?.trackArtist ?? "",
+			album_id: root.nowLinks.album_id ?? "", artist_id: root.nowLinks.artist_id ?? "",
+			url: "https://open.spotify.com/track/" + root.nowId,
+			ctx: root.nowLinks.context ?? ""
+		};
+	}
+
+	function closeMenu() { root.menuItem = null; root.menuPlaylists = false; }
+
+	function menuActions(item): var {
+		if (!item) return [];
+		const a = [];
+		if (item.kind === "track") {
+			a.push(["\uf04b", "Play", () => root.play(item)]);
+			if (item.qpos)
+				a.push(["\uf051", "Skip to here", () => root.api(["skip", String(item.qpos)], r => {
+					root.say(r.ok ? "Skipped to " + item.name : r.error);
+					nowTimer.restart();
+				})]);
+			a.push(["\uf03a", "Add to queue", () => root.enqueue(item)]);
+			a.push([root.menuSaved === 1 ? "\uf004" : "\uf08a",
+				root.menuSaved === 1 ? "Remove from Liked Songs" : "Save to Liked Songs",
+				() => {
+					const was = root.menuSaved === 1;
+					api([was ? "unsave" : "save", item.id], r => {
+						root.say(r.ok ? (was ? "Removed from Liked Songs" : "Saved to Liked Songs") : r.error);
+						if (r.ok && item.id === root.nowId) root.liked = !was;
+					});
+				}]);
+			a.push(["\uf067", "Add to playlist…", () => root.showPlaylists(), true]);
+			if (item.album_id) a.push(["\uf51f", "Go to album", () => root.open({ kind: "album", id: item.album_id })]);
+			if (item.artist_id) a.push(["\uf007", "Go to artist", () => root.open({ kind: "artist", id: item.artist_id })]);
+		} else {
+			a.push(["\uf04b", "Play", () => root.api(["play", item.uri], r => root.say(r.ok ? "Playing " + item.name : r.error))]);
+			a.push(["\uf07c", "Open", () => root.open(item)]);
+			if (item.kind === "album" && item.artist_id)
+				a.push(["\uf007", "Go to artist", () => root.open({ kind: "artist", id: item.artist_id })]);
+		}
+		if (item.url) {
+			a.push(["\uf0c5", "Copy link", () => { Quickshell.execDetached(["wl-copy", item.url]); root.say("Link copied"); }]);
+			a.push(["\uf35d", "Open in Helium", () => Quickshell.execDetached(["helium", item.url])]);
+		}
+		return a;
+	}
+
+	function showPlaylists() {
+		root.menuPlaylists = true;
+		if (root.mine === null)
+			api(["mine"], r => root.mine = r.ok ? r.items : []);
+	}
+
+	function addTo(pl) {
+		const item = root.menuItem;
+		root.closeMenu();
+		api(["addto", pl.id, item.uri], r => root.say(r.ok ? "Added to " + pl.name
+			: (/scope/i.test(r.error) ? "Reconnect needed for playlists: click your name at the bottom left" : r.error)));
+	}
+
 	function refreshNow() {
-		if (!root.logged) return;
+		if (!Spotify.logged) return;
 		api(["now"], r => {
 			if (!r.ok) return;
 			root.apiShuffle = r.shuffle ? "on" : "off";
 			root.apiRepeat = r.repeat ?? "off";
 			root.deviceName = r.device ?? "";
 			root.popularity = r.popularity ?? 0;
+			root.nowLinks = r;
 			if (r.id && r.id !== root.nowId) {
 				root.nowId = r.id;
 				api(["saved", r.id], s => root.liked = s.ok && s.saved);
@@ -188,13 +267,25 @@ PanelWindow {
 	}
 	Timer { id: nowTimer; interval: 1200; onTriggered: root.refreshNow() }
 
+	// Opening and closing: the panel grows out of the card's own rectangle.
+	property real t: 0
+	mask: Region { item: frame }
+	NumberAnimation on t { id: openAnim; from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic; running: true }
+	NumberAnimation {
+		id: closeAnim
+		target: root; property: "t"; to: 0
+		duration: 260; easing.type: Easing.InCubic
+		onFinished: root.card.browsing = false
+	}
+	function close() { if (!closeAnim.running) { openAnim.stop(); closeAnim.start(); } }
+
 	Component.onCompleted: root.checkLogin()
 
 	// Lyrics are fetched only while their tab is open.
 	Binding { target: Lyrics; property: "wanted"; value: root.tab === "lyrics" }
 	Component.onDestruction: Lyrics.wanted = false
 
-	Shortcut { sequence: "Escape"; onActivated: root.detail ? root.back() : root.card.browsing = false }
+	Shortcut { sequence: "Escape"; onActivated: root.menuItem ? root.closeMenu() : root.detail ? root.back() : root.close() }
 	Shortcut { sequence: "Ctrl+F"; onActivated: search.forceActiveFocus() }
 
 	function clock(ms: real): string {
@@ -205,7 +296,10 @@ PanelWindow {
 	Panel {
 		id: frame
 
-		anchors.fill: parent
+		anchors.left: parent.left
+		anchors.bottom: parent.bottom
+		width: 360 + (parent.width - 360) * root.t
+		height: root.card.cardHeight + (parent.height - root.card.cardHeight) * root.t
 		clip: true
 		border.color: Qt.tint(Config.border, Qt.alpha(root.green, 0.35))
 
@@ -226,15 +320,32 @@ PanelWindow {
 		}
 
 		RowLayout {
-			anchors.fill: parent
-			anchors.margins: Config.padding + 4
+			// Laid out at full size from the start so nothing reflows while
+			// the box grows; the frame's clip reveals it.
+			x: Config.padding + 4
+			y: frame.height - height - Config.padding - 4
+			width: root.width - (Config.padding + 4) * 2
+			height: root.height - (Config.padding + 4) * 2
+			opacity: Math.max(0, (root.t - 0.35) / 0.65)
 			spacing: 16
 
 			// ================= now playing =================
 			ColumnLayout {
+				id: nowCol
 				Layout.preferredWidth: 250
 				Layout.fillHeight: true
 				spacing: 10
+
+				// Right-click anywhere here: the same menu as a song in a list,
+				// for what is playing now.
+				TapHandler {
+					acceptedButtons: Qt.RightButton
+					enabled: Spotify.logged && root.nowId !== ""
+					onTapped: point => {
+						const p = nowCol.mapToItem(frame, point.position.x, point.position.y);
+						root.openMenu(root.nowItem(), p.x, p.y);
+					}
+				}
 
 				RowLayout {
 					Layout.fillWidth: true
@@ -243,7 +354,7 @@ PanelWindow {
 					Item { Layout.fillWidth: true }
 					IconButton {   // collapse back to the card
 						icon: ""
-						onTriggered: root.card.browsing = false
+						onTriggered: root.close()
 					}
 				}
 
@@ -276,22 +387,20 @@ PanelWindow {
 							font.pixelSize: Config.fontSize + 2
 							elide: Text.ElideRight
 						}
-						Label {
-							Layout.fillWidth: true
+						SpotifyLink {
+							onActivated: t => root.open(t)
 							text: root.player?.trackArtist ?? ""
-							color: Config.fgDim
-							elide: Text.ElideRight
+							target: root.nowLinks.artist_id ? { kind: "artist", id: root.nowLinks.artist_id } : null
 						}
-						Label {
-							Layout.fillWidth: true
+						SpotifyLink {
+							onActivated: t => root.open(t)
 							text: root.player?.trackAlbum ?? ""
-							color: Config.fgDim
-							font.pixelSize: Config.fontSize - 3
-							elide: Text.ElideRight
+							small: true
+							target: root.nowLinks.album_id ? { kind: "album", id: root.nowLinks.album_id } : null
 						}
 					}
 					IconButton {   // like / unlike
-						visible: root.logged && root.nowId !== ""
+						visible: Spotify.logged && root.nowId !== ""
 						icon: root.liked ? "" : ""
 						active: root.liked
 						size: 18
@@ -303,6 +412,34 @@ PanelWindow {
 								else root.say(was ? "Removed from Liked Songs" : "Added to Liked Songs");
 							});
 						}
+					}
+				}
+
+				// Where this is playing from: the playlist, album or artist.
+				Rectangle {
+					Layout.fillWidth: true
+					Layout.preferredHeight: 30
+					visible: !!root.nowLinks.ctx_name
+					radius: 15
+					color: fromMouse.containsMouse ? Config.hover(Config.bgAlt) : Config.bgAlt
+					Label {
+						anchors.fill: parent
+						anchors.leftMargin: 12
+						anchors.rightMargin: 12
+						text: (({ playlist: "\uf0cb", album: "\uf51f", artist: "\uf007", liked: "\uf004" })[root.nowLinks.ctx_kind] ?? "\uf001") + "  Playing from "
+							+ root.nowLinks.ctx_name + "  \uf054"
+						color: fromMouse.containsMouse ? root.green : Config.fg
+						font.pixelSize: Config.fontSize - 3
+						elide: Text.ElideRight
+					}
+					MouseArea {
+						id: fromMouse
+						anchors.fill: parent
+						hoverEnabled: true
+						cursorShape: Qt.PointingHandCursor
+						onClicked: root.nowLinks.ctx_kind === "liked"
+							? (root.tab = "liked", root.load())
+							: root.open({ kind: root.nowLinks.ctx_kind, id: root.nowLinks.ctx_id })
 					}
 				}
 
@@ -342,7 +479,7 @@ PanelWindow {
 					spacing: 4
 					IconButton {
 						icon: ""
-						visible: root.logged
+						visible: Spotify.logged
 						active: root.apiShuffle === "on"
 						onTriggered: {
 							const s = root.apiShuffle === "on" ? "false" : "true";
@@ -359,7 +496,7 @@ PanelWindow {
 					IconButton { icon: Config.icons.next; onTriggered: root.player?.next() }
 					IconButton {
 						icon: Config.icons.repeat
-						visible: root.logged
+						visible: Spotify.logged
 						active: root.apiRepeat !== "off"
 						badge: root.apiRepeat === "track" ? "1" : ""
 						onTriggered: {
@@ -372,7 +509,7 @@ PanelWindow {
 
 				Label {
 					Layout.fillWidth: true
-					visible: root.logged
+					visible: Spotify.logged
 					horizontalAlignment: Text.AlignHCenter
 					text: (root.deviceName ? "  " + root.deviceName : "")
 						+ (root.popularity ? "    " + root.popularity + "/100" : "")
@@ -398,11 +535,17 @@ PanelWindow {
 
 				Label {
 					Layout.fillWidth: true
-					text: root.logged ? "  " + root.userName + (root.product ? " · " + root.product : "")
+					text: Spotify.logged ? "  " + Spotify.userName + (Spotify.product ? " · " + Spotify.product : "")
 						: ""
 					color: Config.fgDim
 					font.pixelSize: Config.fontSize - 4
 					elide: Text.ElideRight
+					MouseArea {
+						anchors.fill: parent
+						cursorShape: Qt.PointingHandCursor
+						// Log out so the setup screen asks again, for new permissions.
+						onClicked: root.api(["logout"], () => { Spotify.logged = false; root.say("Logged out — paste the Client ID again"); })
+					}
 				}
 			}
 
@@ -413,7 +556,7 @@ PanelWindow {
 				Layout.fillWidth: true
 				Layout.fillHeight: true
 				spacing: 10
-				visible: root.logged || root.tab === "lyrics"
+				visible: Spotify.logged || root.tab === "lyrics"
 
 				// search, typed right here
 				Rectangle {
@@ -476,6 +619,7 @@ PanelWindow {
 							["albums", "", "Albums"],
 							["artists", "", "Artists"],
 							["queue", "", "Queue"],
+							["lyrics", "\uf130", "Lyrics"],
 						].concat(search.text !== "" ? [["search", "", "Results"]] : [])
 						Rectangle {
 							required property var modelData
@@ -648,7 +792,8 @@ PanelWindow {
 							width: list.width - 8
 							height: 52
 							radius: 6
-							color: rowMouse.containsMouse ? Config.hover(Config.bgAlt) : (playingNow ? Qt.alpha(root.green, 0.12) : "transparent")
+							HoverHandler { id: rowHover }
+							color: rowHover.hovered ? Config.hover(Config.bgAlt) : (playingNow ? Qt.alpha(root.green, 0.12) : "transparent")
 
 							RowLayout {
 								anchors.fill: parent
@@ -706,7 +851,7 @@ PanelWindow {
 									font.pixelSize: Config.fontSize - 3
 								}
 								IconButton {   // add to queue
-									visible: rowMouse.containsMouse && row.modelData.kind === "track"
+									visible: rowHover.hovered && row.modelData.kind === "track"
 									icon: ""
 									size: 12
 									onTriggered: root.enqueue(row.modelData)
@@ -723,10 +868,14 @@ PanelWindow {
 								id: rowMouse
 								anchors.fill: parent
 								z: -1
-								hoverEnabled: true
 								acceptedButtons: Qt.LeftButton | Qt.RightButton
 								cursorShape: Qt.PointingHandCursor
-								onClicked: mouse => mouse.button === Qt.RightButton ? root.enqueue(row.modelData) : root.open(row.modelData)
+								onClicked: mouse => {
+									if (mouse.button === Qt.RightButton) {
+										const p = row.mapToItem(frame, mouse.x, mouse.y);
+										root.openMenu(row.modelData, p.x, p.y);
+									} else root.open(row.modelData);
+								}
 							}
 						}
 					}
@@ -748,7 +897,7 @@ PanelWindow {
 
 				Label {
 					Layout.fillWidth: true
-					text: "Click to play · right-click or + to queue · Ctrl+F search · Esc back"
+					text: "Click to play · right-click for options · + to queue · Ctrl+F search · Esc back"
 					color: Config.fgDim
 					font.pixelSize: Config.fontSize - 5
 					horizontalAlignment: Text.AlignHCenter
@@ -759,7 +908,7 @@ PanelWindow {
 			ColumnLayout {
 				Layout.fillWidth: true
 				Layout.fillHeight: true
-				visible: !root.logged && root.tab !== "lyrics"
+				visible: Spotify.loginChecked && !Spotify.logged && root.tab !== "lyrics"
 				spacing: 12
 
 				Item { Layout.fillHeight: true }
@@ -768,7 +917,7 @@ PanelWindow {
 					Layout.fillWidth: true
 					wrapMode: Text.WordWrap
 					color: Config.fgDim
-					text: !root.checked ? "Checking…"
+					text: !Spotify.loginChecked ? "Checking…"
 						: "Search, playlists, Liked Songs, history and top charts come from Spotify's Web API, which needs your own free app key:\n\n"
 						+ "1.  Open developer.spotify.com/dashboard → Create app\n"
 						+ "2.  Redirect URI:  http://127.0.0.1:8898/callback\n"
@@ -830,6 +979,84 @@ PanelWindow {
 			color: Config.bgAlt
 			border.color: root.green
 			Label { id: toastLabel; anchors.centerIn: parent; text: root.toast; font.pixelSize: Config.fontSize - 2 }
+		}
+
+		// Click anywhere else to close the menu.
+		MouseArea {
+			anchors.fill: parent
+			visible: root.menuItem !== null
+			acceptedButtons: Qt.LeftButton | Qt.RightButton
+			onClicked: root.closeMenu()
+		}
+
+		Rectangle {
+			id: menu
+			visible: root.menuItem !== null
+			width: 240
+			height: menuCol.implicitHeight + 12
+			x: Math.min(root.menuX, frame.width - width - 8)
+			y: Math.min(root.menuY, frame.height - height - 8)
+			radius: 8
+			color: Config.surface
+			border.width: 1
+			border.color: Config.border
+			scale: visible ? 1 : 0.9
+			Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+			Column {
+				id: menuCol
+				x: 6; y: 6
+				width: parent.width - 12
+
+				Label {   // which item this is for
+					width: parent.width
+					leftPadding: 8
+					topPadding: 2
+					bottomPadding: 6
+					text: root.menuPlaylists ? "\uf060  Add to playlist" : (root.menuItem?.name ?? "")
+					color: Config.fgDim
+					font.pixelSize: Config.fontSize - 3
+					elide: Text.ElideRight
+					MouseArea { anchors.fill: parent; enabled: root.menuPlaylists; onClicked: root.menuPlaylists = false }
+				}
+
+				Repeater {
+					model: root.menuPlaylists ? [] : root.menuActions(root.menuItem)
+					SpotifyMenuRow {
+						required property var modelData
+						icon: modelData[0]
+						label: modelData[1]
+						more: modelData[3] ?? false
+						onTriggered: {
+							const keep = modelData[3] ?? false;
+							modelData[2]();
+							if (!keep) root.closeMenu();
+						}
+					}
+				}
+
+				ListView {
+					visible: root.menuPlaylists
+					width: parent.width
+					height: Math.min(contentHeight, 260)
+					clip: true
+					model: root.menuPlaylists ? (root.mine ?? []) : []
+					delegate: SpotifyMenuRow {
+						required property var modelData
+						width: ListView.view.width
+						icon: "\uf0cb"
+						label: modelData.name
+						onTriggered: root.addTo(modelData)
+					}
+				}
+				Label {
+					visible: root.menuPlaylists && (root.mine === null || root.mine.length === 0)
+					leftPadding: 8
+					text: root.mine === null ? "Loading…" : "You have no playlists of your own"
+					color: Config.fgDim
+					font.pixelSize: Config.fontSize - 2
+				}
+			}
 		}
 	}
 

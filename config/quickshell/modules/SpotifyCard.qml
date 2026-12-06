@@ -172,8 +172,8 @@ PanelWindow {
 					}
 				}
 				Label {
-					text: root.playing ? "PLAYING" : "PAUSED"
-					color: root.playing ? root.green : Config.yellow
+					text: !root.player ? "IDLE" : root.playing ? "PLAYING" : "PAUSED"
+					color: !root.player ? Config.fgDim : root.playing ? root.green : Config.yellow
 					font.pixelSize: Config.fontSize - 4
 					font.bold: true
 				}
@@ -248,7 +248,12 @@ PanelWindow {
 						font.pixelSize: 24
 						visible: thumb.status !== Image.Ready
 					}
-					MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.expanded = true }
+					MouseArea {
+						anchors.fill: parent
+						cursorShape: Qt.PointingHandCursor
+						onClicked: root.player ? root.expanded = true
+							: Quickshell.execDetached(["helium", "https://open.spotify.com"])
+					}
 				}
 
 				ColumnLayout {
@@ -258,7 +263,7 @@ PanelWindow {
 
 					Label {
 						Layout.fillWidth: true
-						text: root.player?.trackTitle || "Unknown title"
+						text: root.player ? (root.player.trackTitle || "Unknown title") : "Nothing playing"
 						font.pixelSize: Config.fontSize + 3
 						font.bold: true
 						elide: Text.ElideRight
@@ -516,7 +521,9 @@ PanelWindow {
 		}
 	}
 
-	property bool browsing: false
+	property bool browsing: Spotify.expanded
+	onBrowsingChanged: Spotify.expanded = browsing
+	readonly property real cardHeight: card.height
 
 	LazyLoader {
 		active: root.browsing

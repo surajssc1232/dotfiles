@@ -46,16 +46,11 @@ ShellRoot {
 		ProcessSidebar {}
 	}
 
-	// Spotify in Helium. Built only while it is playing or paused on a track,
-	// so it holds no memory at all otherwise.
-	LazyLoader {
-		active: Services.Spotify.active
+	// Spotify in Helium, always on the desktop above the system graphs.
+	Variants {
+		model: Quickshell.screens
 
-		Variants {
-			model: Quickshell.screens
-
-			SpotifyCard {}
-		}
+		SpotifyCard {}
 	}
 
 	// One bar per connected monitor, created and destroyed as they come and go.
