@@ -73,6 +73,8 @@ PanelWindow {
 		Behavior on opacity { NumberAnimation { duration: 220 } }
 
 		onStatusChanged: if (status === Image.Ready && !root.frontIsA) root.frontIsA = true
+		// Once faded out, let go of the decoded picture: only one is ever shown.
+		onOpacityChanged: if (opacity === 0 && !root.frontIsA) source = ""
 	}
 
 	Image {
@@ -81,14 +83,15 @@ PanelWindow {
 		anchors.fill: parent
 		fillMode: Image.PreserveAspectCrop
 		asynchronous: true
-		sourceSize.width: root.screen?.width ?? 1920
-		sourceSize.height: root.screen?.height ?? 1080
+		sourceSize.width: root.pixelWidth
+		sourceSize.height: root.pixelHeight
 		cache: false
 
 		opacity: root.frontIsA ? 0 : 1
 		Behavior on opacity { NumberAnimation { duration: 220 } }
 
 		onStatusChanged: if (status === Image.Ready && root.frontIsA) root.frontIsA = false
+		onOpacityChanged: if (opacity === 0 && root.frontIsA) source = ""
 	}
 
 	// Desktop icons, on the first screen only, as on Windows. Clear of the bar

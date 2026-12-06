@@ -27,6 +27,7 @@ in
     ./apps.nix
     ./nvim.nix
     ./helix.nix
+    # ./spotifyd.nix  # spotifyd 0.4.2 cannot play: Spotify rejects its audio keys
   ];
 
   home = {

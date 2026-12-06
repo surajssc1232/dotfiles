@@ -53,15 +53,20 @@ PanelWindow {
 		return Qt.formatTime(d, Config.clockFormat);
 	}
 
-	visible: true
+	// Unmapped while the big panel stands in for it; its buffers go with it.
+	visible: !root.browsing
 	// Bottom left, just above the RAM / network graphs.
-	anchors { left: true; bottom: true; top: true }
+	anchors { left: true; bottom: true }
 	margins {
-		top: Config.barMargin * 2 + Config.barHeight + Config.barMargin
 		left: Spotify.left
 		bottom: Spotify.bottom
 	}
-	implicitWidth: 400
+	// Only as large as the card itself, not a full-height strip.
+	implicitWidth: 360
+	// Fixed while the card animates inside it: resizing a layer surface on
+	// every frame is what made the compact / detailed switch stutter. It only
+	// jumps (once, not per frame) when the big artwork opens.
+	implicitHeight: root.expanded ? 820 : 440
 	mask: Region { item: card }
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
@@ -82,10 +87,7 @@ PanelWindow {
 		anchors.bottom: parent.bottom
 		anchors.left: parent.left
 		width: 360
-		// Hidden while opened out into the browser, which takes its place.
-		opacity: root.browsing ? 0 : 1
-		visible: opacity > 0
-		Behavior on opacity { NumberAnimation { duration: Config.animFast } }
+
 		height: body.implicitHeight + Config.padding * 2
 		clip: true
 		border.color: Qt.tint(Config.border, Qt.alpha(root.green, 0.35))
@@ -95,7 +97,7 @@ PanelWindow {
 		// blurs it for free — no shader, no offscreen buffer.
 		Image {
 			anchors.fill: parent
-			source: root.player?.trackArtUrl ?? ""
+			source: root.browsing ? "" : (root.player?.trackArtUrl ?? "")
 			sourceSize: Qt.size(12, 12)
 			fillMode: Image.PreserveAspectCrop
 			smooth: true
@@ -231,7 +233,7 @@ PanelWindow {
 					Image {
 						id: thumb
 						anchors.fill: parent
-						source: root.player?.trackArtUrl ?? ""
+						source: root.browsing ? "" : (root.player?.trackArtUrl ?? "")
 						sourceSize: Qt.size(96, 96)
 						fillMode: Image.PreserveAspectCrop
 						asynchronous: true
@@ -525,7 +527,31 @@ PanelWindow {
 	onBrowsingChanged: Spotify.expanded = browsing
 	readonly property real cardHeight: card.height
 
+	// While opened out: a click anywhere on the bare desktop folds it back.
+	// Same layer as the panel and created first, so it sits just beneath it
+	// and under every window.
 	LazyLoader {
+		active: root.browsing
+
+		PanelWindow {
+			screen: root.screen
+			anchors { top: true; bottom: true; left: true; right: true }
+			exclusionMode: ExclusionMode.Ignore
+			color: "transparent"
+			WlrLayershell.layer: WlrLayer.Bottom
+			WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+			WlrLayershell.namespace: "spotify-catcher"
+
+			MouseArea {
+				anchors.fill: parent
+				acceptedButtons: Qt.LeftButton | Qt.RightButton
+				onClicked: browserLoader.item?.close()
+			}
+		}
+	}
+
+	LazyLoader {
+		id: browserLoader
 		active: root.browsing
 
 		SpotifyBrowser { card: root }

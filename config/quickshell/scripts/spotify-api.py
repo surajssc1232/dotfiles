@@ -11,7 +11,7 @@ Setup (once):
 
 Token lives in $XDG_STATE_HOME/quickshell/spotify.json, mode 600.
 """
-import base64, hashlib, http.server, json, os, secrets, subprocess, sys, time
+import json, os, sys, time
 import urllib.error, urllib.parse, urllib.request
 
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "quickshell")
@@ -56,6 +56,7 @@ def post_token(data):
 
 
 def login(client_id):
+    import base64, hashlib, http.server, secrets, subprocess
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(16)
@@ -185,8 +186,12 @@ def clean(items):
 
 def device():
     devs = call("GET", "/me/player/devices").get("devices", [])
+    # A browser tab first, then the browserless player, then whatever is active.
     for d in devs:
         if "web player" in d["name"].lower() or "helium" in d["name"].lower():
+            return d["id"]
+    for d in devs:
+        if d["name"] == "Quickshell":
             return d["id"]
     for d in devs:
         if d.get("is_active"):
@@ -367,6 +372,14 @@ def main():
         dev = device()
         for _ in range(int(a[1])):
             call("POST", "/me/player/next", {"device_id": dev} if dev else None)
+        out({"ok": True})
+
+    if cmd == "devices":
+        out({"ok": True, "items": [{"id": d["id"], "name": d["name"], "active": d.get("is_active", False),
+                                    "type": d.get("type", "")} for d in call("GET", "/me/player/devices").get("devices", [])]})
+
+    if cmd == "transfer":
+        call("PUT", "/me/player", None, {"device_ids": [a[1]], "play": True})
         out({"ok": True})
 
     if cmd == "shuffle":

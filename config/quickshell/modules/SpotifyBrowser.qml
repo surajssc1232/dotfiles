@@ -128,7 +128,8 @@ PanelWindow {
 		api(args, r => {
 			if (root.tab !== want) return;
 			root.loading = false;
-			if (r.ok) root.items = r.items; else root.error = r.error;
+			if (r.ok) root.items = want === "queue" ? root.tidyQueue(Spotify.filterQueue(r.items)) : r.items;
+			else root.error = r.error;
 			list.positionViewAtBeginning();
 		});
 	}
@@ -156,6 +157,23 @@ PanelWindow {
 		const ctx = item.kind === "track" ? (item.ctx || root.detail?.uri || "") : "";
 		const args = ctx && !ctx.startsWith("spotify:artist") ? ["play", item.uri, ctx] : ["play", item.uri];
 		api(args, r => r.ok ? root.say("Playing " + item.name) : root.say(r.error));
+	}
+
+	// Spotify offers no way to delete from the queue, so a removed song is
+	// hidden here and skipped by Spotify.qml when it comes up.
+	// On repeat-one Spotify reports the playing song ~20 times as "the
+	// queue"; show it once, flagged, instead of a wall of copies.
+	function tidyQueue(items): var {
+		if (root.apiRepeat !== "track" || items.length === 0) return items;
+		const now = items[0];
+		const rest = items.slice(1).filter(i => i.id !== now.id);
+		return [Object.assign({}, now, { extra: "\uf01e Repeating this song" })].concat(rest);
+	}
+
+	function unqueue(item) {
+		Spotify.removeFromQueue(item.name, item.sub);
+		root.items = root.items.filter(i => i !== item);
+		root.say("Removed " + item.name + " from queue");
 	}
 
 	function enqueue(item) {
@@ -199,6 +217,8 @@ PanelWindow {
 		const a = [];
 		if (item.kind === "track") {
 			a.push(["\uf04b", "Play", () => root.play(item)]);
+			if (item.qpos)
+				a.push(["\uf00d", "Remove from queue", () => root.unqueue(item)]);
 			if (item.qpos)
 				a.push(["\uf051", "Skip to here", () => root.api(["skip", String(item.qpos)], r => {
 					root.say(r.ok ? "Skipped to " + item.name : r.error);
@@ -270,7 +290,10 @@ PanelWindow {
 	// Opening and closing: the panel grows out of the card's own rectangle.
 	property real t: 0
 	mask: Region { item: frame }
-	NumberAnimation on t { id: openAnim; from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic; running: true }
+	NumberAnimation on t { id: openAnim; from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic; running: false }
+	// Start once the panel has been built and drawn a first frame, so the
+	// construction does not eat the opening frames.
+	Timer { interval: 32; running: true; onTriggered: openAnim.start() }
 	NumberAnimation {
 		id: closeAnim
 		target: root; property: "t"; to: 0
@@ -292,6 +315,12 @@ PanelWindow {
 		const s = Math.max(0, Math.floor(ms / 1000));
 		return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 	}
+
+	// niri focuses whatever is under the pointer, so losing focus only means
+	// the mouse moved away: close the right-click menu then, nothing more.
+	// Collapsing is on a click, handled by the catcher in SpotifyCard.
+	readonly property bool focused: frame.Window.active
+	onFocusedChanged: if (!root.focused) root.closeMenu()
 
 	Panel {
 		id: frame
@@ -747,15 +776,22 @@ PanelWindow {
 							required property var modelData
 							required property int index
 							readonly property bool now: Lyrics.synced && index === Lyrics.index
-							width: lyricView.width - 8
+							// Laid out narrower by the same factor it is scaled up,
+							// so the enlarged line still wraps inside the panel.
+							width: (lyricView.width - 8) / scale
+							x: (lyricView.width - 8 - width) / 2
 							text: modelData.text || "♪"
 							wrapMode: Text.WordWrap
 							horizontalAlignment: Text.AlignHCenter
-							font.pixelSize: now ? Config.fontSize + 5 : Config.fontSize + 1
+							// Grown by scale, not font size: a size change re-lays
+							// the text out on every frame of the animation.
+							font.pixelSize: Config.fontSize + 1
 							font.bold: now
+							scale: now ? 1.2 : 1
+							transformOrigin: Item.Center
+							Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 							color: now ? root.green : (Lyrics.synced && index < Lyrics.index ? Config.fgDim : Config.fg)
 							opacity: now || !Lyrics.synced ? 1 : 0.6
-							Behavior on font.pixelSize { NumberAnimation { duration: 200 } }
 							MouseArea {   // click a timed line to jump there
 								anchors.fill: parent
 								enabled: Lyrics.synced && modelData.time >= 0 && (root.player?.canSeek ?? false)
@@ -789,6 +825,10 @@ PanelWindow {
 							required property var modelData
 							required property int index
 							readonly property bool playingNow: modelData.kind === "track" && modelData.id === root.nowId
+								&& (!modelData.qpos || modelData.now === true)
+							property bool justQueued: false
+							onModelDataChanged: justQueued = false
+							Timer { id: queuedTimer; interval: 1600; onTriggered: row.justQueued = false }
 							width: list.width - 8
 							height: 52
 							radius: 6
@@ -829,7 +869,7 @@ PanelWindow {
 									spacing: 0
 									Label {
 										Layout.fillWidth: true
-										text: (row.modelData.explicit ? " " : "") + row.modelData.name
+										text: (row.modelData.explicit ? "\u24ba " : "") + row.modelData.name
 										color: row.playingNow ? root.green : Config.fg
 										elide: Text.ElideRight
 									}
@@ -850,11 +890,18 @@ PanelWindow {
 									color: Config.fgDim
 									font.pixelSize: Config.fontSize - 3
 								}
-								IconButton {   // add to queue
-									visible: rowHover.hovered && row.modelData.kind === "track"
-									icon: ""
+								IconButton {   // add to queue, or in the Queue tab remove from it
+									readonly property bool inQueue: !!row.modelData.qpos
+									visible: (rowHover.hovered || row.justQueued) && row.modelData.kind === "track"
+									icon: inQueue ? "\uf00d" : (row.justQueued ? "\uf00c" : "\uf067")
+									active: row.justQueued
 									size: 12
-									onTriggered: root.enqueue(row.modelData)
+									onTriggered: {
+										if (inQueue) { root.unqueue(row.modelData); return; }
+										root.enqueue(row.modelData);
+										row.justQueued = true;
+										queuedTimer.restart();
+									}
 								}
 								Label {
 									visible: row.modelData.kind !== "track"

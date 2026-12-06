@@ -46,9 +46,11 @@ ShellRoot {
 		ProcessSidebar {}
 	}
 
-	// Spotify in Helium, always on the desktop above the system graphs.
+	// Spotify in Helium, on the main monitor above the system graphs.
+	// Through Variants so it is made once the monitor is known; at startup
+	// screens can still be empty, and a window built with no screen never maps.
 	Variants {
-		model: Quickshell.screens
+		model: Quickshell.screens.slice(0, 1)
 
 		SpotifyCard {}
 	}
@@ -68,10 +70,15 @@ ShellRoot {
 	}
 
 	// Capture surface, mapped only while a screenshot is being taken.
-	Variants {
-		model: Quickshell.screens
+	// Built only while in use; nothing of it is in memory otherwise.
+	LazyLoader {
+		active: Services.Shot.capturing
 
-		ScreenshotOverlay {}
+		Variants {
+			model: Quickshell.screens
+
+			ScreenshotOverlay {}
+		}
 	}
 
 	// Application launcher, mapped only while open.
@@ -82,31 +89,51 @@ ShellRoot {
 	}
 
 	// Clipboard history, mapped only while open.
-	Variants {
-		model: Quickshell.screens
+	// Built only while in use; nothing of it is in memory otherwise.
+	LazyLoader {
+		active: Services.Clipboard.shown
 
-		ClipboardPanel {}
+		Variants {
+			model: Quickshell.screens
+
+			ClipboardPanel {}
+		}
 	}
 
 	// Storage review, opened from the resources pill; mapped only while open.
-	Variants {
-		model: Quickshell.screens
+	// Built only while in use; nothing of it is in memory otherwise.
+	LazyLoader {
+		active: Services.Storage.shown
 
-		StoragePanel {}
+		Variants {
+			model: Quickshell.screens
+
+			StoragePanel {}
+		}
 	}
 
 	// Right-click menu for the desktop icons, mapped only while open.
-	Variants {
-		model: Quickshell.screens
+	// Built only while in use; nothing of it is in memory otherwise.
+	LazyLoader {
+		active: Services.Desktop.menuOpen
 
-		DesktopMenu {}
+		Variants {
+			model: Quickshell.screens
+
+			DesktopMenu {}
+		}
 	}
 
 	// Alt-Tab overlay, mapped only while switching.
-	Variants {
-		model: Quickshell.screens
+	// Built only while in use; nothing of it is in memory otherwise.
+	LazyLoader {
+		active: Services.Windows.open
 
-		Switcher {}
+		Variants {
+			model: Quickshell.screens
+
+			Switcher {}
+		}
 	}
 
 	// Volume and backlight readout, mapped only while showing.
@@ -117,10 +144,14 @@ ShellRoot {
 	}
 
 	// Timed lyrics for what is playing, mapped only while toggled on.
-	Variants {
-		model: Quickshell.screens
+	LazyLoader {
+		active: Services.Lyrics.shown || Services.Lyrics.timing
 
-		LyricsOverlay {}
+		Variants {
+			model: Quickshell.screens
+
+			LyricsOverlay {}
+		}
 	}
 
 	// Held keyd layer, bottom-right, shown above fullscreen windows too.
