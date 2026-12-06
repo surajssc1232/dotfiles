@@ -24,6 +24,11 @@ Singleton {
 	// Whether the overlay is up. Nothing is fetched while it is not.
 	property bool shown: Persist.get("lyricsShown", false)
 
+	// Something other than the overlay (the Spotify widget's lyrics tab) is
+	// showing them, so they are fetched and followed without the overlay.
+	property bool wanted: false
+	readonly property bool needed: root.shown || root.wanted
+
 	function toggle() {
 		root.shown = !root.shown;
 		Persist.set("lyricsShown", root.shown);
@@ -78,7 +83,7 @@ Singleton {
 	// ---- following the track ----
 
 	onKeyChanged: { root.lengthTries = 0; root.cancelTiming(); settle.restart(); }
-	onShownChanged: if (root.shown) settle.restart()
+	onNeededChanged: if (root.needed) settle.restart()
 	onEnabledChanged: settle.restart()
 
 	// A browser can report the length well after the title. A match made
@@ -101,7 +106,7 @@ Singleton {
 	Timer {
 		interval: 120
 		repeat: true
-		running: root.shown && root.synced && (root.player?.isPlaying ?? false)
+		running: root.needed && root.synced && (root.player?.isPlaying ?? false)
 		triggeredOnStart: true
 		onTriggered: root.follow()
 	}
@@ -193,7 +198,7 @@ Singleton {
 
 		// Not shown: leave it until it is, rather than sending every track
 		// that plays to lrclib for nothing.
-		if (!root.shown) { root.status = "idle"; return; }
+		if (!root.needed) { root.status = "idle"; return; }
 
 		root.status = "searching";
 
@@ -389,7 +394,7 @@ Singleton {
 		id: retry
 
 		interval: 30000
-		onTriggered: if (root.status === "error" && root.shown) root.load(false)
+		onTriggered: if (root.status === "error" && root.needed) root.load(false)
 	}
 
 	Component {
