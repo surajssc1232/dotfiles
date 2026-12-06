@@ -527,29 +527,6 @@ PanelWindow {
 	onBrowsingChanged: Spotify.expanded = browsing
 	readonly property real cardHeight: card.height
 
-	// While opened out: a click anywhere on the bare desktop folds it back.
-	// Same layer as the panel and created first, so it sits just beneath it
-	// and under every window.
-	LazyLoader {
-		active: root.browsing
-
-		PanelWindow {
-			screen: root.screen
-			anchors { top: true; bottom: true; left: true; right: true }
-			exclusionMode: ExclusionMode.Ignore
-			color: "transparent"
-			WlrLayershell.layer: WlrLayer.Bottom
-			WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-			WlrLayershell.namespace: "spotify-catcher"
-
-			MouseArea {
-				anchors.fill: parent
-				acceptedButtons: Qt.LeftButton | Qt.RightButton
-				onClicked: browserLoader.item?.close()
-			}
-		}
-	}
-
 	LazyLoader {
 		id: browserLoader
 		active: root.browsing

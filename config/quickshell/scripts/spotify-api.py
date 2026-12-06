@@ -184,6 +184,157 @@ def clean(items):
     return [i for i in items if i]
 
 
+MIXES = os.path.join(STATE, "spotify-mixes.json")
+
+
+def mixes_load():
+    try:
+        with open(MIXES) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def remember_mixes(uris):
+    """Note every Spotify-made mix or station among these context URIs.
+    Names and covers come from the public embed card, fetched once each."""
+    mem = mixes_load()
+    changed = False
+    now = time.time()
+    for i, uri in enumerate(uris):
+        if not uri or not uri.startswith("spotify:playlist:37i9dQZ"):
+            continue
+        cid = uri.split(":")[-1]
+        e = mem.get(cid)
+        if not e:
+            try:
+                with urllib.request.urlopen("https://open.spotify.com/oembed?url=" + uri, timeout=8) as r:
+                    o = json.load(r)
+            except Exception:
+                continue
+            if not o.get("title"):
+                continue
+            e = mem[cid] = {"name": o["title"], "img": o.get("thumbnail_url", "")}
+        # Earlier in the list = played more recently.
+        seen = now - i
+        if e.get("last", 0) < seen:
+            e["last"] = seen
+            changed = True
+    if changed:
+        os.makedirs(STATE, exist_ok=True)
+        with open(MIXES, "w") as f:
+            json.dump(mem, f)
+    return mem
+
+
+def mix_items(mem, stations):
+    out_ = []
+    for cid, e in sorted(mem.items(), key=lambda kv: -kv[1].get("last", 0)):
+        is_station = "radio" in e["name"].lower()
+        if is_station != stations:
+            continue
+        out_.append({"kind": "playlist", "name": e["name"], "sub": "Station" if stations else "Made for you",
+                     "extra": "", "img": e.get("img", ""), "uri": "spotify:playlist:" + cid, "id": cid,
+                     "url": "https://open.spotify.com/playlist/" + cid})
+    return out_
+
+
+def radio(seed_id):
+    """About 30 songs to follow a single track: the artist's best, their
+    collaborators', a few of your own favourites by related artists, and the
+    genre. Spotify's recommendation API is closed to apps, so this is ours."""
+    import random
+    from concurrent.futures import ThreadPoolExecutor
+    seed = call("GET", "/tracks/" + seed_id)
+    main = (seed.get("artists") or [{}])[0]
+    tok = token()
+
+    def get(path):
+        try:
+            req = urllib.request.Request(API + path, headers={"Authorization": "Bearer " + tok})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return json.load(r)
+        except Exception:
+            return {}
+
+    main_top = get("/artists/%s/top-tracks" % main["id"]).get("tracks", [])
+    # Artists who appear alongside this one, from the seed and their hits.
+    collab = []
+    for t in [seed] + main_top:
+        for a_ in t.get("artists", []):
+            if a_["id"] != main["id"] and a_["id"] not in collab:
+                collab.append(a_["id"])
+    info = get("/artists/" + main["id"])
+    genres = info.get("genres", [])
+    with ThreadPoolExecutor(8) as ex:
+        collab_tops = list(ex.map(lambda i: get("/artists/%s/top-tracks" % i).get("tracks", [])[:5], collab[:8]))
+        genre_hits = list(ex.map(lambda g: (get("/search?" + urllib.parse.urlencode(
+            {"q": 'genre:"%s"' % g, "type": "track", "limit": 20})).get("tracks") or {}).get("items", []), genres[:2]))
+        mine = get("/me/top/tracks?limit=50&time_range=short_term").get("items", [])
+    # Your own favourites from the same genres or the same artists.
+    gset = set(genres)
+    fav = [t for t in mine if any(a_["id"] == main["id"] or a_["id"] in collab for a_ in t.get("artists", []))]
+    pool = {"main": [t for t in main_top][:8], "collab": [t for l in collab_tops for t in l],
+            "genre": [t for l in genre_hits for t in l if t], "fav": fav}
+    for k in pool:
+        random.shuffle(pool[k])
+    picked, seen = [], {seed_id}
+    # Mostly the artist and the people they work with; the genre search is
+    # broad (and leans to your country's charts), so it only seasons the mix.
+    order = ["main", "collab", "collab", "main", "fav", "collab", "genre"]
+    while len(picked) < 30 and any(pool.values()):
+        for k in order:
+            while pool[k]:
+                t = pool[k].pop()
+                if t and t.get("id") and t["id"] not in seen and t.get("is_playable", True) is not False:
+                    seen.add(t["id"]); picked.append(t["uri"]); break
+            if len(picked) >= 30:
+                break
+    # If genre data was thin, fill with more of the main artist's catalogue.
+    if len(picked) < 15:
+        for al in get("/artists/%s/albums?include_groups=album,single&limit=10" % main["id"]).get("items", []):
+            for t in get("/albums/%s/tracks?limit=10" % al["id"]).get("items", []):
+                if t["id"] not in seen:
+                    seen.add(t["id"]); picked.append(t["uri"])
+            if len(picked) >= 30:
+                break
+    return picked
+
+
+def followed_releases(limit_artists=60):
+    """Latest album or single from each artist you follow, newest first."""
+    from concurrent.futures import ThreadPoolExecutor
+    arts, url, params = [], "/me/following", {"type": "artist", "limit": 50}
+    while url and len(arts) < limit_artists:
+        r = call("GET", url, params).get("artists") or {}
+        arts += [a for a in r.get("items", []) if a]
+        url, params = r.get("next"), None
+    tok = token()
+
+    def latest(ar):
+        try:
+            req = urllib.request.Request(API + "/artists/%s/albums?include_groups=album,single&limit=10" % ar["id"],
+                                         headers={"Authorization": "Bearer " + tok})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                al = json.load(r).get("items", [])
+        except Exception:
+            return None
+        al = [x for x in al if x]
+        al.sort(key=lambda x: x.get("release_date") or "", reverse=True)
+        if not al:
+            return None
+        a = album(al[0])
+        a["sub"] = ar["name"] + " · " + (al[0].get("album_type") or "").capitalize()
+        a["extra"] = al[0].get("release_date") or ""
+        a["date"] = a["extra"]
+        return a
+
+    with ThreadPoolExecutor(8) as ex:
+        news = [r for r in ex.map(latest, arts[:limit_artists]) if r]
+    news.sort(key=lambda x: x["date"], reverse=True)
+    return news
+
+
 def device():
     devs = call("GET", "/me/player/devices").get("devices", [])
     # A browser tab first, then the browserless player, then whatever is active.
@@ -229,7 +380,92 @@ def main():
         items += [artist(x) for x in (r.get("artists") or {}).get("items", [])[:3] if x]
         items += clean(track(x) for x in (r.get("tracks") or {}).get("items", []))
         items += [album(x) for x in (r.get("albums") or {}).get("items", [])[:5] if x]
-        items += clean(playlist(x) for x in (r.get("playlists") or {}).get("items", [])[:5])
+        items += clean(playlist(x) for x in (r.get("playlists") or {}).get("items", [])
+                       if x and (x.get("owner") or {}).get("id") != "spotify")[:5]
+        out({"ok": True, "items": items})
+
+    if cmd == "home":
+        from concurrent.futures import ThreadPoolExecutor
+        recent = call("GET", "/me/player/recently-played", {"limit": 50}).get("items", [])
+        ctxs = []
+        for x in recent:
+            c = (x.get("context") or {}).get("uri")
+            if c and c not in ctxs and c.split(":")[1] in ("playlist", "album", "artist"):
+                ctxs.append(c)
+
+        def oembed(uri):
+            # Spotify-made mixes are closed to apps, but their public embed
+            # card still names them and has a cover.
+            try:
+                with urllib.request.urlopen("https://open.spotify.com/oembed?url=" + uri, timeout=8) as r:
+                    return json.load(r)
+            except Exception:
+                return {}
+
+        def resolve(uri):
+            kind, cid = uri.split(":")[1:3]
+            made = kind == "playlist" and cid.startswith("37i9dQZ")
+            if made:
+                o = oembed(uri)
+                if not o.get("title"):
+                    return None
+                return {"kind": "playlist", "name": o["title"], "sub": "Made for you", "extra": "",
+                        "img": o.get("thumbnail_url", ""), "uri": uri, "id": cid, "made": True,
+                        "url": "https://open.spotify.com/playlist/" + cid}
+            try:
+                tok = token()
+                path = {"playlist": "/playlists/%s?fields=name,uri,id,images,owner,tracks(total),external_urls",
+                        "album": "/albums/%s", "artist": "/artists/%s"}[kind] % cid
+                req = urllib.request.Request(API + path, headers={"Authorization": "Bearer " + tok})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    d = json.load(r)
+                return {"playlist": playlist, "album": album, "artist": artist}[kind](d)
+            except Exception:
+                return None
+
+        mem = remember_mixes(ctxs)
+        top = call("GET", "/me/top/artists", {"limit": 12, "time_range": "short_term"}).get("items", [])
+        with ThreadPoolExecutor(8) as ex:
+            resolved = [r for r in ex.map(resolve, ctxs[:20]) if r]
+            pass
+        news = followed_releases()[:20]
+        seen, tracks = set(), []
+        for x in recent:
+            t = track(x["track"])
+            if t and t["id"] not in seen:
+                seen.add(t["id"]); tracks.append(t)
+        sections = [
+            {"title": "Jump back in", "style": "grid", "items": resolved[:8]},
+            {"title": "Your mixes", "style": "row", "items": mix_items(mem, False)},
+            {"title": "Stations", "style": "row", "items": mix_items(mem, True)},
+            {"title": "New from artists you follow", "style": "row", "items": news},
+            {"title": "Your top artists", "style": "row", "items": [artist(x) for x in top]},
+            {"title": "Recently played", "style": "row", "items": tracks[:15]},
+            {"title": "Your playlists", "style": "row", "items": clean(playlist(p) for p in
+                call("GET", "/me/playlists", {"limit": 15}).get("items", []))},
+        ]
+        out({"ok": True, "sections": [x for x in sections if x["items"]]})
+
+    if cmd == "explore":
+        # Your genres, ranked by how many of your top artists carry them.
+        count = {}
+        for ar in call("GET", "/me/top/artists", {"limit": 50, "time_range": "medium_term"}).get("items", []):
+            for g in ar.get("genres", []):
+                count[g] = count.get(g, 0) + 1
+        mine = sorted(count, key=lambda g: -count[g])[:12]
+        out({"ok": True, "genres": mine, "items": followed_releases()})
+
+    if cmd == "genre":
+        g = a[1]
+        r = call("GET", "/search", {"q": 'genre:"%s"' % g, "type": "track,artist", "limit": 20})
+        p = call("GET", "/search", {"q": g, "type": "playlist", "limit": 20})
+        if not (r.get("tracks") or {}).get("items") and not (r.get("artists") or {}).get("items"):
+            r = call("GET", "/search", {"q": g, "type": "track,artist", "limit": 20})
+        items = clean(track(x) for x in (r.get("tracks") or {}).get("items", []))[:15]
+        items += [artist(x) for x in (r.get("artists") or {}).get("items", []) if x][:10]
+        # Spotify's own playlists cannot be opened by apps any more; leave them out.
+        items += clean(playlist(x) for x in (p.get("playlists") or {}).get("items", [])
+                       if x and (x.get("owner") or {}).get("id") != "spotify")[:12]
         out({"ok": True, "items": items})
 
     if cmd == "playlists":
@@ -241,6 +477,42 @@ def main():
             items += clean(playlist(p) for p in r.get("items", []))
             url, params = r.get("next"), None
         out({"ok": True, "items": items})
+
+    if cmd == "playlist" and a[1].startswith("37i9dQZ"):
+        # Spotify-made mix: closed to the API, but its public embed page
+        # carries the track list. Covers come from one batched track lookup.
+        import re
+        req = urllib.request.Request("https://open.spotify.com/embed/playlist/" + a[1],
+                                     headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                html = r.read().decode("utf-8", "replace")
+            m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
+            e = json.loads(m.group(1))["props"]["pageProps"]["state"]["data"]["entity"]
+        except Exception as ex:
+            fail("could not read this mix: %s" % ex)
+        uri = "spotify:playlist:" + a[1]
+        ids = [t["uri"].split(":")[-1] for t in e.get("trackList", []) if t.get("uri", "").startswith("spotify:track:")]
+        full = {}
+        for i in range(0, len(ids), 50):
+            for t in call("GET", "/tracks", {"ids": ",".join(ids[i:i + 50])}).get("tracks", []):
+                if t:
+                    full[t["id"]] = t
+        items = []
+        for t in e.get("trackList", []):
+            tid = t.get("uri", "").split(":")[-1]
+            if tid in full:
+                items.append(track(full[tid], uri))
+            elif t.get("uri"):
+                items.append({"kind": "track", "name": t.get("title", ""), "sub": (t.get("subtitle") or "").replace("\u00a0", " "),
+                              "extra": "", "img": "", "uri": t["uri"], "id": tid, "ms": t.get("duration", 0), "ctx": uri})
+        cover = ""
+        try:
+            cover = e["coverArt"]["sources"][0]["url"]
+        except Exception:
+            pass
+        out({"ok": True, "title": e.get("name", ""), "sub": "Made for you", "desc": e.get("subtitle", ""),
+             "img": cover, "uri": uri, "items": items})
 
     if cmd == "playlist":
         meta = call("GET", "/playlists/" + a[1], {"fields": "name,uri,images,owner(display_name),description,followers(total)"})
@@ -305,8 +577,17 @@ def main():
     if cmd == "play":
         # play URI [CONTEXT]: a track inside a context, a context, or a lone track
         uri, ctx = a[1], (a[2] if len(a) > 2 else "")
-        if uri.startswith("spotify:track:"):
-            body = {"context_uri": ctx, "offset": {"uri": uri}} if ctx else {"uris": [uri]}
+        if uri.startswith("spotify:track:") and not ctx:
+            # A lone song: start it with a radio-style queue behind it.
+            try:
+                follow = radio(uri.split(":")[-1])
+            except SystemExit:
+                raise
+            except Exception:
+                follow = []
+            body = {"uris": [uri] + follow}
+        elif uri.startswith("spotify:track:"):
+            body = {"context_uri": ctx, "offset": {"uri": uri}}
         else:
             body = {"context_uri": uri}
         dev = device()
@@ -352,8 +633,12 @@ def main():
         it = r.get("item") or {}
         ctx = (r.get("context") or {}).get("uri") or ""
         kind, _, cid = ctx.partition(":")[2].partition(":")
+        if ctx.startswith("spotify:playlist:37i9dQZ"):
+            mem = remember_mixes([ctx])
         name = ""
-        if kind == "playlist":
+        if kind == "playlist" and cid.startswith("37i9dQZ"):
+            name = mixes_load().get(cid, {}).get("name", "a Spotify mix")
+        elif kind == "playlist":
             name = call("GET", "/playlists/" + cid, {"fields": "name"}).get("name", "")
         elif kind == "album":
             name = (it.get("album") or {}).get("name", "")

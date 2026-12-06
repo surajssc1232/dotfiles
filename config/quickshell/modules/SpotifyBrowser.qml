@@ -27,7 +27,12 @@ PanelWindow {
 	property bool loggingIn: false
 
 	// ---- view ----
-	property string tab: "playlists"    // search playlists liked recent top albums artists queue
+	property string tab: "home"      // explore search playlists liked recent top albums artists queue lyrics
+	property string genre: ""
+	property bool allGenres: false     // explore: every genre shown, wrapped           // explore: "" is new releases
+	property var genres: []             // explore: yours first, then popular ones
+	readonly property var popularGenres: ["pop", "hip hop", "lofi", "rock", "indie", "r&b", "edm", "jazz",
+		"classical", "k-pop", "bollywood", "punjabi", "metal", "acoustic", "chill", "workout"]
 	property string topKind: "tracks"
 	property string topRange: "short_term"
 	property var items: []
@@ -50,13 +55,12 @@ PanelWindow {
 
 	screen: card.screen
 	// Grows up from where the card sits, above the system graphs.
-	anchors { left: true; bottom: true }
-	margins {
-		left: Spotify.left
-		bottom: Spotify.bottom
-	}
-	implicitWidth: 780
-	implicitHeight: Math.min(620, (screen?.height ?? 900) - Spotify.bottom - Config.barHeight - Config.barMargin * 3 - 8)
+	// One full-screen surface: the panel sits bottom left in it, and the
+	// rest of it is the "click here to fold it back" area. A separate catcher
+	// window could end up stacked above the panel and eat every click.
+	anchors { left: true; right: true; top: true; bottom: true }
+	readonly property int panelWidth: 780
+	readonly property int panelHeight: Math.min(620, height - Spotify.bottom - Config.barHeight - Config.barMargin * 3 - 8)
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
 	WlrLayershell.layer: WlrLayer.Bottom
@@ -121,6 +125,16 @@ PanelWindow {
 			if (search.text.trim() === "") { root.items = []; return; }
 			args = ["search", search.text.trim()]; break;
 		case "top": args = ["top", root.topKind, root.topRange]; break;
+		case "home":
+			root.loading = Spotify.homeSections.length === 0;
+			api(["home"], r => {
+				root.loading = false;
+				if (r.ok) Spotify.homeSections = r.sections;
+				else if (!Spotify.homeSections.length) root.error = r.error;
+			});
+			root.items = [];
+			return;
+		case "explore": args = root.genre === "" ? ["explore"] : ["genre", root.genre]; break;
 		default: args = [root.tab];
 		}
 		root.loading = true;
@@ -128,6 +142,7 @@ PanelWindow {
 		api(args, r => {
 			if (root.tab !== want) return;
 			root.loading = false;
+			if (r.ok && r.genres) root.genres = r.genres.concat(root.popularGenres.filter(g => r.genres.indexOf(g) === -1));
 			if (r.ok) root.items = want === "queue" ? root.tidyQueue(Spotify.filterQueue(r.items)) : r.items;
 			else root.error = r.error;
 			list.positionViewAtBeginning();
@@ -136,6 +151,7 @@ PanelWindow {
 
 	function open(item) {
 		if (item.kind === "track") { root.play(item); return; }
+
 		root.loading = true;
 		api([item.kind, item.id], r => {
 			root.loading = false;
@@ -156,7 +172,12 @@ PanelWindow {
 	function play(item) {
 		const ctx = item.kind === "track" ? (item.ctx || root.detail?.uri || "") : "";
 		const args = ctx && !ctx.startsWith("spotify:artist") ? ["play", item.uri, ctx] : ["play", item.uri];
-		api(args, r => r.ok ? root.say("Playing " + item.name) : root.say(r.error));
+		// A lone song gets a radio queue built behind it, which takes a moment.
+		if (args.length === 2 && item.kind === "track") root.say("Starting radio from " + item.name + "…");
+		api(args, r => {
+			root.say(r.ok ? (args.length === 2 && item.kind === "track" ? "Radio: " + item.name + " + 30 similar songs" : "Playing " + item.name) : r.error);
+			nowTimer.restart();
+		});
 	}
 
 	// Spotify offers no way to delete from the queue, so a removed song is
@@ -289,7 +310,6 @@ PanelWindow {
 
 	// Opening and closing: the panel grows out of the card's own rectangle.
 	property real t: 0
-	mask: Region { item: frame }
 	NumberAnimation on t { id: openAnim; from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic; running: false }
 	// Start once the panel has been built and drawn a first frame, so the
 	// construction does not eat the opening frames.
@@ -322,13 +342,20 @@ PanelWindow {
 	readonly property bool focused: frame.Window.active
 	onFocusedChanged: if (!root.focused) root.closeMenu()
 
+	// Bare desktop around the panel: a click there folds it back.
+	MouseArea {
+		anchors.fill: parent
+		acceptedButtons: Qt.LeftButton | Qt.RightButton
+		onClicked: root.menuItem ? root.closeMenu() : root.close()
+	}
+
 	Panel {
 		id: frame
 
-		anchors.left: parent.left
-		anchors.bottom: parent.bottom
-		width: 360 + (parent.width - 360) * root.t
-		height: root.card.cardHeight + (parent.height - root.card.cardHeight) * root.t
+		x: Spotify.left
+		y: root.height - Spotify.bottom - height
+		width: 360 + (root.panelWidth - 360) * root.t
+		height: root.card.cardHeight + (root.panelHeight - root.card.cardHeight) * root.t
 		clip: true
 		border.color: Qt.tint(Config.border, Qt.alpha(root.green, 0.35))
 
@@ -353,8 +380,8 @@ PanelWindow {
 			// the box grows; the frame's clip reveals it.
 			x: Config.padding + 4
 			y: frame.height - height - Config.padding - 4
-			width: root.width - (Config.padding + 4) * 2
-			height: root.height - (Config.padding + 4) * 2
+			width: root.panelWidth - (Config.padding + 4) * 2
+			height: root.panelHeight - (Config.padding + 4) * 2
 			opacity: Math.max(0, (root.t - 0.35) / 0.65)
 			spacing: 16
 
@@ -641,6 +668,8 @@ PanelWindow {
 					spacing: 6
 					Repeater {
 						model: [
+							["home", "\uf015", "Home"],
+							["explore", "\uf14e", "Explore"],
 							["playlists", "", "Playlists"],
 							["liked", "", "Liked"],
 							["recent", "", "Recent"],
@@ -671,6 +700,81 @@ PanelWindow {
 								cursorShape: Qt.PointingHandCursor
 								onClicked: { root.tab = modelData[0]; root.load(); }
 							}
+						}
+					}
+				}
+
+				// explore: new releases, or a genre. One row that fits, and a
+				// "More" button that opens every genre wrapped underneath.
+				RowLayout {
+					Layout.fillWidth: true
+					visible: root.tab === "explore" && !root.detail
+					spacing: 6
+
+					Item {
+						Layout.fillWidth: true
+						Layout.alignment: Qt.AlignTop
+						implicitHeight: root.allGenres ? genreFlow.implicitHeight : 24
+						clip: true
+						Behavior on implicitHeight { NumberAnimation { duration: Config.animMed; easing.type: Easing.OutCubic } }
+
+						Flow {
+							id: genreFlow
+							width: parent.width
+							spacing: 6
+							Repeater {
+								model: [""].concat(root.genres.length ? root.genres : root.popularGenres)
+								Rectangle {
+									required property var modelData
+									required property int index
+									readonly property bool on: root.genre === modelData
+									// Your own genres get a dot before them.
+									readonly property bool yours: index > 0 && index <= root.genres.length
+										&& root.popularGenres.indexOf(modelData) === -1
+									width: gl.implicitWidth + 18
+									height: 24
+									radius: 12
+									color: on ? root.green : (gm.containsMouse ? Config.hover(Config.bgAlt) : "transparent")
+									border.width: on ? 0 : 1
+									border.color: Config.border
+									Label {
+										id: gl
+										anchors.centerIn: parent
+										text: modelData === "" ? "\uf005  Following" : (parent.yours ? "• " : "") + modelData
+										color: parent.on ? "#000000" : Config.fg
+										font.pixelSize: Config.fontSize - 3
+									}
+									MouseArea {
+										id: gm
+										anchors.fill: parent
+										hoverEnabled: true
+										cursorShape: Qt.PointingHandCursor
+										onClicked: { root.genre = modelData; root.allGenres = false; root.load(); }
+									}
+								}
+							}
+						}
+					}
+
+					Rectangle {
+						Layout.alignment: Qt.AlignTop
+						implicitWidth: ml.implicitWidth + 18
+						implicitHeight: 24
+						radius: 12
+						color: mm.containsMouse ? Config.hover(Config.bgAlt) : Config.bgAlt
+						Label {
+							id: ml
+							anchors.centerIn: parent
+							text: root.allGenres ? "\uf077  Less" : "\uf078  More"
+							color: root.green
+							font.pixelSize: Config.fontSize - 3
+						}
+						MouseArea {
+							id: mm
+							anchors.fill: parent
+							hoverEnabled: true
+							cursorShape: Qt.PointingHandCursor
+							onClicked: root.allGenres = !root.allGenres
 						}
 					}
 				}
@@ -759,6 +863,211 @@ PanelWindow {
 					Layout.fillWidth: true
 					Layout.fillHeight: true
 
+					// ---- Home: sections of cards, like Spotify's own ----
+					ListView {
+						id: homeView
+						anchors.fill: parent
+						visible: root.tab === "home" && !root.detail
+						clip: true
+						spacing: 14
+						cacheBuffer: 0
+						boundsBehavior: Flickable.StopAtBounds
+						model: visible ? Spotify.homeSections : []
+
+						delegate: Column {
+							id: section
+							required property var modelData
+							width: homeView.width - 8
+							spacing: 8
+
+							Item {
+								width: section.width
+								height: 26
+								Label {
+									anchors.verticalCenter: parent.verticalCenter
+									text: section.modelData.title
+									font.bold: true
+									font.pixelSize: Config.fontSize + 2
+								}
+								// ‹ › to page a row of cards sideways.
+								Row {
+									anchors.right: parent.right
+									anchors.verticalCenter: parent.verticalCenter
+									spacing: 6
+									visible: section.modelData.style === "row" && cards.contentWidth > cards.width
+									Repeater {
+										model: [-1, 1]
+										Rectangle {
+											required property int modelData
+											readonly property bool can: modelData < 0 ? !cards.atXBeginning : !cards.atXEnd
+											width: 26; height: 26; radius: 13
+											color: arrowMouse.containsMouse && can ? Config.hover(Config.bgAlt) : Config.bgAlt
+											opacity: can ? 1 : 0.35
+											Label {
+												anchors.centerIn: parent
+												text: parent.modelData < 0 ? "\uf053" : "\uf054"
+												font.pixelSize: 11
+											}
+											MouseArea {
+												id: arrowMouse
+												anchors.fill: parent
+												hoverEnabled: true
+												enabled: parent.can
+												cursorShape: Qt.PointingHandCursor
+												onClicked: cards.page(parent.modelData)
+											}
+										}
+									}
+								}
+							}
+
+							// "Jump back in": two columns of compact tiles.
+							Grid {
+								visible: section.modelData.style === "grid"
+								columns: 2
+								spacing: 6
+								Repeater {
+									model: section.modelData.style === "grid" ? section.modelData.items : []
+									Rectangle {
+										id: tile
+										required property var modelData
+										width: (section.width - 6) / 2
+										height: 44
+										radius: 6
+										color: tileMouse.containsMouse ? Config.hover(Config.bgAlt) : Config.bgAlt
+										Row {
+											spacing: 10
+											Image {
+												width: 44; height: 44
+												source: tile.modelData.img
+												sourceSize: Qt.size(48, 48)
+												fillMode: Image.PreserveAspectCrop
+												asynchronous: true
+												cache: false
+											}
+											Label {
+												anchors.verticalCenter: parent.verticalCenter
+												width: tile.width - 64
+												text: tile.modelData.name
+												font.bold: true
+												font.pixelSize: Config.fontSize - 2
+												elide: Text.ElideRight
+											}
+										}
+										MouseArea {
+											id: tileMouse
+											anchors.fill: parent
+											hoverEnabled: true
+											acceptedButtons: Qt.LeftButton | Qt.RightButton
+											cursorShape: Qt.PointingHandCursor
+											onClicked: mouse => {
+												if (mouse.button === Qt.RightButton) {
+													const p = tile.mapToItem(frame, mouse.x, mouse.y);
+													root.openMenu(tile.modelData, p.x, p.y);
+												} else root.open(tile.modelData);
+											}
+										}
+									}
+								}
+							}
+
+							// Everything else: a sideways row of cards.
+							ListView {
+								id: cards
+								visible: section.modelData.style === "row"
+								width: section.width
+								height: visible ? 168 : 0
+								orientation: ListView.Horizontal
+								spacing: 12
+
+								// Slide most of a view's width along, smoothly.
+								function page(dir: int) {
+									slide.to = Math.max(0, Math.min(contentWidth - width, contentX + dir * width * 0.8));
+									slide.restart();
+								}
+								NumberAnimation {
+									id: slide
+									target: cards
+									property: "contentX"
+									duration: 320
+									easing.type: Easing.OutCubic
+								}
+								clip: true
+								cacheBuffer: 0
+								boundsBehavior: Flickable.StopAtBounds
+								model: visible ? section.modelData.items : []
+								// The wheel scrolls sideways here.
+								WheelHandler {
+									acceptedDevices: PointerDevice.Mouse
+									onWheel: event => cards.flick(event.angleDelta.y * 8, 0)
+								}
+
+								delegate: Item {
+									id: cardItem
+									required property var modelData
+									width: 116
+									height: 168
+
+									Rectangle {
+										id: art
+										width: 116; height: 116
+										radius: cardItem.modelData.kind === "artist" ? 58 : 6
+										color: Config.bgAlt
+										clip: true
+										Image {
+											anchors.fill: parent
+											source: cardItem.modelData.img
+											sourceSize: Qt.size(120, 120)
+											fillMode: Image.PreserveAspectCrop
+											asynchronous: true
+											cache: false
+										}
+										// Play button on hover.
+										Rectangle {
+											visible: cardMouse.containsMouse
+											anchors.right: parent.right
+											anchors.bottom: parent.bottom
+											anchors.margins: 6
+											width: 32; height: 32; radius: 16
+											color: root.green
+											Label { anchors.centerIn: parent; text: Config.icons.play; color: "#000000"; font.pixelSize: 12 }
+										}
+									}
+									Label {
+										anchors.top: art.bottom
+										anchors.topMargin: 6
+										width: parent.width
+										text: cardItem.modelData.name
+										font.pixelSize: Config.fontSize - 2
+										elide: Text.ElideRight
+									}
+									Label {
+										anchors.top: art.bottom
+										anchors.topMargin: 24
+										width: parent.width
+										text: cardItem.modelData.sub
+										color: Config.fgDim
+										font.pixelSize: Config.fontSize - 4
+										elide: Text.ElideRight
+									}
+									MouseArea {
+										id: cardMouse
+										anchors.fill: parent
+										hoverEnabled: true
+										acceptedButtons: Qt.LeftButton | Qt.RightButton
+										cursorShape: Qt.PointingHandCursor
+										onClicked: mouse => {
+											if (mouse.button === Qt.RightButton) {
+												const p = cardItem.mapToItem(frame, mouse.x, mouse.y);
+												root.openMenu(cardItem.modelData, p.x, p.y);
+											} else root.open(cardItem.modelData);
+										}
+									}
+								}
+							}
+						}
+					}
+
 					ListView {
 						id: lyricView
 						anchors.fill: parent
@@ -812,7 +1121,7 @@ PanelWindow {
 					ListView {
 						id: list
 						anchors.fill: parent
-						visible: !(root.tab === "lyrics" && !root.detail)
+						visible: !((root.tab === "lyrics" || root.tab === "home") && !root.detail)
 						clip: true
 						model: root.shown
 						spacing: 2
@@ -929,7 +1238,7 @@ PanelWindow {
 
 					Label {
 						anchors.centerIn: parent
-						visible: !root.loading && root.shown.length === 0 && root.tab !== "lyrics"
+						visible: !root.loading && root.shown.length === 0 && root.tab !== "lyrics" && root.tab !== "home"
 						text: root.error !== "" ? root.error
 							: root.tab === "search" ? "Type to search Spotify" : "Nothing here"
 						color: root.error !== "" ? Config.red : Config.fgDim

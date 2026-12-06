@@ -90,6 +90,10 @@ Singleton {
 		}
 	}
 
+	// The Home tab's sections, kept between openings so it shows at once
+	// while a fresh copy loads.
+	property var homeSections: []
+
 	// Account state, kept here so it survives the panel being rebuilt.
 	property bool loginChecked: false
 	property bool logged: false
