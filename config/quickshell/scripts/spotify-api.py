@@ -227,6 +227,32 @@ def remember_mixes(uris):
     return mem
 
 
+def helium_mixes():
+    """Spotify mix / station links from Helium's history, newest first.
+    Only rows for open.spotify.com/playlist/37i9dQZ… are read. The database
+    is locked while Helium runs, so a private copy is read and removed."""
+    import glob, re, shutil, sqlite3, tempfile
+    found = []
+    for h in glob.glob(os.path.expanduser("~/.config/net.imput.helium/*/History")):
+        fd, tmp = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            shutil.copyfile(h, tmp)
+            c = sqlite3.connect(tmp)
+            rows = c.execute("select url from urls where url like 'https://open.spotify.com/playlist/37i9dQZ%' "
+                             "order by last_visit_time desc limit 200").fetchall()
+            c.close()
+        except Exception:
+            rows = []
+        finally:
+            os.remove(tmp)
+        for (url,) in rows:
+            m = re.search(r"playlist/(37i9dQZ\w+)", url)
+            if m and "spotify:playlist:" + m.group(1) not in found:
+                found.append("spotify:playlist:" + m.group(1))
+    return found
+
+
 def mix_items(mem, stations):
     out_ = []
     for cid, e in sorted(mem.items(), key=lambda kv: -kv[1].get("last", 0)):
@@ -423,6 +449,8 @@ def main():
             except Exception:
                 return None
 
+        # Recent history first, then everything opened in Helium.
+        remember_mixes(helium_mixes())
         mem = remember_mixes(ctxs)
         top = call("GET", "/me/top/artists", {"limit": 12, "time_range": "short_term"}).get("items", [])
         with ThreadPoolExecutor(8) as ex:
