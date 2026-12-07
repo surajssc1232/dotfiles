@@ -6,3 +6,4 @@ history.txt
 *.db
 *.db-*
 .claude/
+__pycache__/
