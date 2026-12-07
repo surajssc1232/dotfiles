@@ -19,7 +19,8 @@ TOKEN = os.path.join(STATE, "spotify.json")
 REDIRECT = "http://127.0.0.1:8898/callback"
 SCOPES = ("user-read-playback-state user-modify-playback-state user-read-currently-playing "
           "playlist-read-private playlist-read-collaborative user-library-read user-library-modify "
-          "user-read-recently-played user-top-read user-follow-read playlist-modify-private playlist-modify-public")
+          "user-read-recently-played user-top-read user-follow-read playlist-modify-private playlist-modify-public "
+          "streaming user-read-email user-read-private")
 API = "https://api.spotify.com/v1"
 
 
@@ -93,6 +94,80 @@ def login(client_id):
     tok["expires_at"] = time.time() + tok.get("expires_in", 3600) - 60
     save(tok)
     out({"ok": True})
+
+
+PLAYER_PORT = 8899
+IDLE_MIN = 10
+# Spotify's official Web Playback SDK, alone on a blank page: a playback-only
+# Connect device without the whole web player app around it.
+PLAYER_PAGE = """<!doctype html><meta charset="utf-8"><title>Quickshell player</title><body><script>
+const log = m => fetch("/log?m=" + encodeURIComponent(m));
+window.onerror = (m, src, line) => log("js error: " + m + " @" + src + ":" + line);
+window.onunhandledrejection = e => log("rejected: " + (e.reason && e.reason.message || e.reason));
+log("page loaded, EME " + !!navigator.requestMediaKeySystemAccess);
+let active = Date.now();
+window.onSpotifyWebPlaybackSDKReady = () => {
+  log("sdk ready");
+  const p = new Spotify.Player({ name: "Quickshell", volume: 1,
+    getOAuthToken: cb => log("token asked") && fetch("/token").then(r => r.json()).then(j => cb(j.token)) });
+  for (const e of ["initialization_error", "authentication_error", "account_error", "playback_error"])
+    p.addListener(e, x => log(e + ": " + x.message));
+  p.addListener("ready", () => log("ready"));
+  p.addListener("player_state_changed", s => { if (s && !s.paused) active = Date.now(); });
+  p.connect().then(ok => log("connect " + ok));
+  // Quit after a while without playing here, so it only costs RAM while in use.
+  setInterval(async () => {
+    const s = await p.getCurrentState();
+    if (s && !s.paused) active = Date.now();
+    else if (Date.now() - active > %d * 60000) fetch("/quit");
+  }, 30000);
+};
+</script><script src="https://sdk.scdn.co/spotify-player.js" onerror="log('sdk script failed')" onload="log('sdk script loaded')"></script>""" % IDLE_MIN
+
+
+def serve():
+    import http.server, subprocess
+    logf = os.path.join(STATE, "spotify-player.log")
+    host = "127.0.0.1:%d" % PLAYER_PORT
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def send(self, body, ctype):
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_GET(self):
+            # Only the page this server hands out may ask for the token.
+            if self.headers.get("Host") != host:
+                self.send_error(403)
+                return
+            path, _, q = self.path.partition("?")
+            if path == "/":
+                self.send(PLAYER_PAGE, "text/html")
+            elif path == "/token":
+                try:
+                    self.send(json.dumps({"token": token()}), "application/json")
+                except SystemExit:
+                    self.send_error(500)
+            elif path == "/log":
+                with open(logf, "a") as f:
+                    f.write(time.strftime("%H:%M:%S ") + urllib.parse.parse_qs(q).get("m", [""])[0][:300] + "\n")
+                self.send("", "text/plain")
+            elif path == "/quit":
+                self.send("", "text/plain")
+                subprocess.Popen(["bash", PLAYER, "stop"])
+            else:
+                self.send_error(404)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", PLAYER_PORT), H)
+    with open(os.path.join(STATE, "spotify-player.pid"), "w") as f:
+        f.write(str(os.getpid()))
+    srv.serve_forever()
 
 
 def token():
@@ -370,7 +445,7 @@ def device():
         # Nothing to play on: start the hidden web player and wait for it to
         # show up as a device (about 5-10 s on a cold start).
         import subprocess
-        subprocess.run([PLAYER, "start"], capture_output=True, timeout=10)
+        subprocess.run(["bash", PLAYER, "start"], capture_output=True, timeout=10)
         for _ in range(30):
             time.sleep(1)
             devs = call("GET", "/me/player/devices").get("devices", [])
@@ -378,7 +453,7 @@ def device():
                 time.sleep(1)  # let the player finish setting up
                 break
         else:
-            fail("player_login")
+            fail("player_failed")
     # A browser tab first, then the browserless player, then whatever is active.
     for d in devs:
         if "web player" in d["name"].lower() or "helium" in d["name"].lower():
@@ -402,6 +477,8 @@ def main():
         if len(a) < 2:
             fail("usage: login CLIENT_ID")
         login(a[1])
+    if cmd == "serve":
+        serve()
     if cmd == "status":
         tok = load()
         if not tok:
