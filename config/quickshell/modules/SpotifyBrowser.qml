@@ -77,6 +77,12 @@ PanelWindow {
 				onStreamFinished: {
 					let r;
 					try { r = JSON.parse(text); } catch (e) { r = { ok: false, error: "bad reply" }; }
+					// The hidden player isn't signed in yet: open its one-time login window.
+					if (r.error === "player_login") {
+						Quickshell.execDetached([Quickshell.shellDir + "/scripts/spotify-player.sh", "login"]);
+						r.error = "Sign in to Spotify in the window that opened (only needed once), close it, then press play again";
+						toastTimer.interval = 8000;
+					}
 					proc.done?.(r);
 					proc.destroy();
 				}
@@ -91,7 +97,7 @@ PanelWindow {
 	}
 
 	function say(msg: string) { root.toast = msg; toastTimer.restart(); }
-	Timer { id: toastTimer; interval: 2200; onTriggered: root.toast = "" }
+	Timer { id: toastTimer; interval: 2200; onTriggered: { root.toast = ""; interval = 2200; } }
 
 	function checkLogin() {
 		api(["status"], r => {
@@ -174,6 +180,7 @@ PanelWindow {
 		const args = ctx && !ctx.startsWith("spotify:artist") ? ["play", item.uri, ctx] : ["play", item.uri];
 		// A lone song gets a radio queue built behind it, which takes a moment.
 		if (args.length === 2 && item.kind === "track") root.say("Starting radio from " + item.name + "…");
+		else root.say("Starting " + item.name + "…");
 		api(args, r => {
 			root.say(r.ok ? (args.length === 2 && item.kind === "track" ? "Radio: " + item.name + " + 30 similar songs" : "Playing " + item.name) : r.error);
 			nowTimer.restart();

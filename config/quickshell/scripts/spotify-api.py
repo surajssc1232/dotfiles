@@ -361,8 +361,24 @@ def followed_releases(limit_artists=60):
     return news
 
 
+PLAYER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spotify-player.sh")
+
+
 def device():
     devs = call("GET", "/me/player/devices").get("devices", [])
+    if not devs:
+        # Nothing to play on: start the hidden web player and wait for it to
+        # show up as a device (about 5-10 s on a cold start).
+        import subprocess
+        subprocess.run([PLAYER, "start"], capture_output=True, timeout=10)
+        for _ in range(30):
+            time.sleep(1)
+            devs = call("GET", "/me/player/devices").get("devices", [])
+            if devs:
+                time.sleep(1)  # let the player finish setting up
+                break
+        else:
+            fail("player_login")
     # A browser tab first, then the browserless player, then whatever is active.
     for d in devs:
         if "web player" in d["name"].lower() or "helium" in d["name"].lower():
