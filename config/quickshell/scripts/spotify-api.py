@@ -113,7 +113,38 @@ window.onSpotifyWebPlaybackSDKReady = () => {
   for (const e of ["initialization_error", "authentication_error", "account_error", "playback_error"])
     p.addListener(e, x => log(e + ": " + x.message));
   p.addListener("ready", () => log("ready"));
-  p.addListener("player_state_changed", s => { if (s && !s.paused) active = Date.now(); });
+  // Publish the song over MPRIS (via the Media Session API) so the card and
+  // media keys see the real track, and let MPRIS controls drive the SDK.
+  const ms = navigator.mediaSession;
+  let lastId = "";
+  // Chromium reads MPRIS details from the frame that owns a media element;
+  // the SDK's audio lives in its own frame, so keep a silent one in this page.
+  const wav = new Uint8Array(44 + 8000).fill(128);
+  const hdr = "RIFF____WAVEfmt ____\\x01\\x00\\x01\\x00@\\x1f\\x00\\x00@\\x1f\\x00\\x00\\x01\\x00\\x08\\x00data____";
+  for (let i = 0; i < 44; i++) wav[i] = hdr.charCodeAt(i);
+  const dv = new DataView(wav.buffer);
+  dv.setUint32(4, 36 + 8000, true); dv.setUint32(16, 16, true); dv.setUint32(40, 8000, true);
+  const quiet = new Audio(URL.createObjectURL(new Blob([wav], { type: "audio/wav" })));
+  quiet.loop = true;
+  document.body.appendChild(quiet);
+  p.addListener("player_state_changed", s => {
+    if (!s) { ms.playbackState = "none"; return; }
+    if (!s.paused) active = Date.now();
+    const t = s.track_window.current_track;
+    if (t && t.id !== lastId) {
+      lastId = t.id;
+      ms.metadata = new MediaMetadata({ title: t.name, artist: t.artists.map(a => a.name).join(", "),
+        album: t.album.name, artwork: t.album.images.map(i => ({ src: i.url, sizes: (i.width || 300) + "x" + (i.height || 300) })) });
+    }
+    ms.playbackState = s.paused ? "paused" : "playing";
+    if (s.paused) quiet.pause(); else quiet.play().catch(e => log("quiet: " + e.message));
+    try { ms.setPositionState({ duration: s.duration / 1000, position: Math.min(s.position, s.duration) / 1000, playbackRate: 1 }); } catch (e) {}
+  });
+  ms.setActionHandler("play", () => p.resume());
+  ms.setActionHandler("pause", () => p.pause());
+  ms.setActionHandler("nexttrack", () => p.nextTrack());
+  ms.setActionHandler("previoustrack", () => p.previousTrack());
+  ms.setActionHandler("seekto", d => p.seek(Math.round(d.seekTime * 1000)));
   p.connect().then(ok => log("connect " + ok));
   // Quit after a while without playing here, so it only costs RAM while in use.
   setInterval(async () => {

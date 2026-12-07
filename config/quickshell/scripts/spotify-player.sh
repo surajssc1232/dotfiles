@@ -21,14 +21,12 @@ start)
     kill_server
     setsid -f python3 -I "$DIR/spotify-api.py" serve >/dev/null 2>&1
     for _ in $(seq 20); do (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null && break; sleep 0.1; done
-    # Trimmed for RAM: no extensions, no GPU, one renderer, small JS heap.
+    # Trimmed: no extensions, GPU or background services. (Capping the JS heap
+    # or merging processes crashed the player or used more, so they're out.)
     setsid -f helium --headless=new --user-data-dir="$P" --user-agent="$UA" \
         --autoplay-policy=no-user-gesture-required --disable-background-media-suspend \
         --disable-extensions --disable-component-extensions-with-background-pages \
-        --disable-gpu --disable-software-rasterizer --renderer-process-limit=1 --process-per-site \
-        --disable-site-isolation-trials --disable-features=site-per-process,IsolateOrigins,Translate,OptimizationHints,MediaRouter,BackForwardCache \
-        --disable-background-networking --disable-sync --no-first-run \
-        --js-flags="--max-old-space-size=96" --window-size=200,200 \
+        --disable-gpu --disable-background-networking --disable-sync --no-first-run \
         "http://127.0.0.1:$PORT/" >/dev/null 2>&1
     echo started ;;
 stop)
