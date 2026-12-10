@@ -79,6 +79,29 @@ Item {
 				max: root.max
 			}
 
+			// One click to switch output, without digging into the Outputs tab.
+			Flow {
+				Layout.fillWidth: true
+				Layout.leftMargin: 8
+				Layout.rightMargin: 8
+				Layout.bottomMargin: 4
+				visible: Audio.outputs.length > 1
+				spacing: 6
+
+				Repeater {
+					model: Audio.outputs
+
+					ChipButton {
+						required property var modelData
+
+						glyph: Audio.isHeadset(modelData) ? Config.icons.device["audio-headset"] : Config.icons.volHigh
+						text: Audio.label(modelData)
+						active: modelData === Audio.sink
+						onClicked: Audio.setOutput(modelData)
+					}
+				}
+			}
+
 			MixerRow {
 				Layout.fillWidth: true
 				node: Audio.source
