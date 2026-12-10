@@ -78,7 +78,7 @@ PanelWindow {
 					let r;
 					try { r = JSON.parse(text); } catch (e) { r = { ok: false, error: "bad reply" }; }
 					if (r.error === "player_failed") {
-						r.error = "The player didn't start. Reconnect Spotify: click your name at the bottom left";
+						r.error = "Spotify didn't come up in Helium. Open open.spotify.com there and try again";
 						toastTimer.interval = 6000;
 					}
 					proc.done?.(r);

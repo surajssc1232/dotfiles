@@ -27,11 +27,7 @@ Singleton {
 	readonly property int bottom: 28 + graphsHeight + 12
 
 	readonly property var player: {
-		const all = Mpris.players.values;
-		// spotifyd, the browserless player, wins whenever it has a track.
-		const daemon = all.find(p => root.isDaemon(p) && (p.trackTitle ?? "") !== "");
-		if (daemon) return daemon;
-		const helium = all.filter(p => (p.identity ?? "").toLowerCase().includes("helium"));
+		const helium = Mpris.players.values.filter(p => (p.identity ?? "").toLowerCase().includes("helium"));
 		// Stick with the one already found while it exists: between tracks
 		// Chromium briefly reports an empty title, which must not drop it.
 		if (helium.indexOf(root.confirmed) !== -1) return root.confirmed;
@@ -105,11 +101,6 @@ Singleton {
 	onExpandedChanged: Persist.set("spotifyExpanded", expanded)
 
 	readonly property bool active: player !== null && (player.trackTitle ?? "") !== ""
-
-	function isDaemon(p): bool {
-		return (p?.identity ?? "").toLowerCase().includes("spotifyd")
-			|| (p?.dbusName ?? "").toLowerCase().includes("spotifyd");
-	}
 
 	function looksLikeSpotify(p): bool {
 		if (!p || !p.trackTitle) return false;

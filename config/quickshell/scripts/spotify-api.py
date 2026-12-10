@@ -96,111 +96,6 @@ def login(client_id):
     out({"ok": True})
 
 
-PLAYER_PORT = 8899
-IDLE_MIN = 10
-# Spotify's official Web Playback SDK, alone on a blank page: a playback-only
-# Connect device without the whole web player app around it.
-PLAYER_PAGE = """<!doctype html><meta charset="utf-8"><title>Quickshell player</title><body><script>
-const log = m => fetch("/log?m=" + encodeURIComponent(m));
-window.onerror = (m, src, line) => log("js error: " + m + " @" + src + ":" + line);
-window.onunhandledrejection = e => log("rejected: " + (e.reason && e.reason.message || e.reason));
-log("page loaded, EME " + !!navigator.requestMediaKeySystemAccess);
-let active = Date.now();
-window.onSpotifyWebPlaybackSDKReady = () => {
-  log("sdk ready");
-  const p = new Spotify.Player({ name: "Quickshell", volume: 1,
-    getOAuthToken: cb => log("token asked") && fetch("/token").then(r => r.json()).then(j => cb(j.token)) });
-  for (const e of ["initialization_error", "authentication_error", "account_error", "playback_error"])
-    p.addListener(e, x => log(e + ": " + x.message));
-  p.addListener("ready", () => log("ready"));
-  // Publish the song over MPRIS (via the Media Session API) so the card and
-  // media keys see the real track, and let MPRIS controls drive the SDK.
-  const ms = navigator.mediaSession;
-  let lastId = "";
-  // Chromium reads MPRIS details from the frame that owns a media element;
-  // the SDK's audio lives in its own frame, so keep a silent one in this page.
-  const wav = new Uint8Array(44 + 8000).fill(128);
-  const hdr = "RIFF____WAVEfmt ____\\x01\\x00\\x01\\x00@\\x1f\\x00\\x00@\\x1f\\x00\\x00\\x01\\x00\\x08\\x00data____";
-  for (let i = 0; i < 44; i++) wav[i] = hdr.charCodeAt(i);
-  const dv = new DataView(wav.buffer);
-  dv.setUint32(4, 36 + 8000, true); dv.setUint32(16, 16, true); dv.setUint32(40, 8000, true);
-  const quiet = new Audio(URL.createObjectURL(new Blob([wav], { type: "audio/wav" })));
-  quiet.loop = true;
-  document.body.appendChild(quiet);
-  p.addListener("player_state_changed", s => {
-    if (!s) { ms.playbackState = "none"; return; }
-    if (!s.paused) active = Date.now();
-    const t = s.track_window.current_track;
-    if (t && t.id !== lastId) {
-      lastId = t.id;
-      ms.metadata = new MediaMetadata({ title: t.name, artist: t.artists.map(a => a.name).join(", "),
-        album: t.album.name, artwork: t.album.images.map(i => ({ src: i.url, sizes: (i.width || 300) + "x" + (i.height || 300) })) });
-    }
-    ms.playbackState = s.paused ? "paused" : "playing";
-    if (s.paused) quiet.pause(); else quiet.play().catch(e => log("quiet: " + e.message));
-    try { ms.setPositionState({ duration: s.duration / 1000, position: Math.min(s.position, s.duration) / 1000, playbackRate: 1 }); } catch (e) {}
-  });
-  ms.setActionHandler("play", () => p.resume());
-  ms.setActionHandler("pause", () => p.pause());
-  ms.setActionHandler("nexttrack", () => p.nextTrack());
-  ms.setActionHandler("previoustrack", () => p.previousTrack());
-  ms.setActionHandler("seekto", d => p.seek(Math.round(d.seekTime * 1000)));
-  p.connect().then(ok => log("connect " + ok));
-  // Quit after a while without playing here, so it only costs RAM while in use.
-  setInterval(async () => {
-    const s = await p.getCurrentState();
-    if (s && !s.paused) active = Date.now();
-    else if (Date.now() - active > %d * 60000) fetch("/quit");
-  }, 30000);
-};
-</script><script src="https://sdk.scdn.co/spotify-player.js" onerror="log('sdk script failed')" onload="log('sdk script loaded')"></script>""" % IDLE_MIN
-
-
-def serve():
-    import http.server, subprocess
-    logf = os.path.join(STATE, "spotify-player.log")
-    host = "127.0.0.1:%d" % PLAYER_PORT
-
-    class H(http.server.BaseHTTPRequestHandler):
-        def send(self, body, ctype):
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body.encode())
-
-        def do_GET(self):
-            # Only the page this server hands out may ask for the token.
-            if self.headers.get("Host") != host:
-                self.send_error(403)
-                return
-            path, _, q = self.path.partition("?")
-            if path == "/":
-                self.send(PLAYER_PAGE, "text/html")
-            elif path == "/token":
-                try:
-                    self.send(json.dumps({"token": token()}), "application/json")
-                except SystemExit:
-                    self.send_error(500)
-            elif path == "/log":
-                with open(logf, "a") as f:
-                    f.write(time.strftime("%H:%M:%S ") + urllib.parse.parse_qs(q).get("m", [""])[0][:300] + "\n")
-                self.send("", "text/plain")
-            elif path == "/quit":
-                self.send("", "text/plain")
-                subprocess.Popen(["bash", PLAYER, "stop"])
-            else:
-                self.send_error(404)
-
-        def log_message(self, *a):
-            pass
-
-    srv = http.server.HTTPServer(("127.0.0.1", PLAYER_PORT), H)
-    with open(os.path.join(STATE, "spotify-player.pid"), "w") as f:
-        f.write(str(os.getpid()))
-    srv.serve_forever()
-
-
 def token():
     tok = load()
     if not tok:
@@ -467,35 +362,31 @@ def followed_releases(limit_artists=60):
     return news
 
 
-PLAYER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spotify-player.sh")
-
-
 def device():
-    devs = call("GET", "/me/player/devices").get("devices", [])
-    if not devs:
-        # Nothing to play on: start the hidden web player and wait for it to
-        # show up as a device (about 5-10 s on a cold start).
-        import subprocess
-        subprocess.run(["bash", PLAYER, "start"], capture_output=True, timeout=10)
-        for _ in range(30):
-            time.sleep(1)
-            devs = call("GET", "/me/player/devices").get("devices", [])
-            if devs:
-                time.sleep(1)  # let the player finish setting up
-                break
-        else:
-            fail("player_failed")
-    # A browser tab first, then the browserless player, then whatever is active.
-    for d in devs:
-        if "web player" in d["name"].lower() or "helium" in d["name"].lower():
-            return d["id"]
-    for d in devs:
-        if d["name"] == "Quickshell":
-            return d["id"]
-    for d in devs:
-        if d.get("is_active"):
-            return d["id"]
-    return devs[0]["id"] if devs else None
+    """The Spotify Web Player in Helium -- the only place music plays.
+
+    No tab open: open Spotify in Helium and wait for it to show up as a
+    Connect device (a few seconds while the page loads)."""
+    def helium(devs):
+        for d in devs:
+            n = d["name"].lower()
+            if "web player" in n or "helium" in n:
+                return d["id"]
+        return None
+
+    dev = helium(call("GET", "/me/player/devices").get("devices", []))
+    if dev:
+        return dev
+    import subprocess
+    subprocess.Popen(["helium", "https://open.spotify.com"], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(30):
+        time.sleep(1)
+        dev = helium(call("GET", "/me/player/devices").get("devices", []))
+        if dev:
+            time.sleep(1)  # let the page finish setting up
+            return dev
+    fail("player_failed")
 
 
 def main():
@@ -508,8 +399,6 @@ def main():
         if len(a) < 2:
             fail("usage: login CLIENT_ID")
         login(a[1])
-    if cmd == "serve":
-        serve()
     if cmd == "status":
         tok = load()
         if not tok:
