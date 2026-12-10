@@ -167,7 +167,7 @@ Pill {
 			wifiTile, btTile, dndTile, airTile, profileTile,
 			wallTile, themeTile, recTile, procTile,
 			clipTile, storageTile, iconsTile, lyricsTile, inboxTile,
-			nowPlaying, outSlider, inSlider];
+			outSlider, inSlider];
 		for (let i = 0; i < streams.count; i++) list.push(streams.itemAt(i));
 		list.push(brightSlider, monitorSlider, nightSlider);
 		return list.filter(item => item && item.visible);
@@ -1014,15 +1014,7 @@ Pill {
 								// `visible`: that is false for everything inside a
 								// hidden card, so a card hidden once on their say-so
 								// could never come back.
-								visible: nowPlaying.player !== null || root.audio !== null
-									|| Audio.source !== null
-
-								NowPlaying {
-									id: nowPlaying
-
-									Layout.fillWidth: true
-									focused: root.cur === nowPlaying
-								}
+								visible: root.audio !== null || Audio.source !== null
 
 								SliderTile {
 									id: outSlider

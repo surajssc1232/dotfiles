@@ -69,7 +69,8 @@ PanelWindow {
 			WindowTitle {
 				// Stop one padding short of the centered clock, so a long title
 				// elides instead of running underneath it.
-				Layout.maximumWidth: Math.max(0, centerSection.x - leftSection.x
+				Layout.maximumWidth: Math.max(0, (media.visible ? media.x : centerSection.x)
+					- leftSection.x
 					- (workspaces.visible ? workspaces.width + Config.spacing : 0)
 					- Config.padding)
 			}
@@ -90,6 +91,16 @@ PanelWindow {
 			Weather {}
 			Clock {}
 			Settings {}
+		}
+
+		// Media controls sit just left of the centre group but outside it, so
+		// a title changing length never moves the clock.
+		Media {
+			id: media
+
+			anchors.right: centerSection.left
+			anchors.rightMargin: Config.spacing
+			anchors.verticalCenter: parent.verticalCenter
 		}
 
 		// ---- right ----
