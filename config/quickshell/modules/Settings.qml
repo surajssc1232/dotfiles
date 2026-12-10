@@ -166,7 +166,7 @@ Pill {
 			suspendTile, logoutTile, restartTile, shutdownTile,
 			wifiTile, btTile, dndTile, airTile, profileTile,
 			wallTile, themeTile, recTile, procTile,
-			clipTile, storageTile, iconsTile, lyricsTile, inboxTile,
+			clipTile, iconsTile,
 			outSlider, inSlider];
 		for (let i = 0; i < streams.count; i++) list.push(streams.itemAt(i));
 		list.push(brightSlider, monitorSlider, nightSlider);
@@ -943,20 +943,6 @@ Pill {
 									}
 
 									MiniTile {
-										id: storageTile
-
-										Layout.fillHeight: true
-
-										icon: Config.icons.disk
-										label: "Storage"
-										focused: root.cur === storageTile
-										onTriggered: {
-											root.dismiss();
-											Storage.show();
-										}
-									}
-
-									MiniTile {
 										id: iconsTile
 
 										Layout.fillHeight: true
@@ -966,33 +952,6 @@ Pill {
 										on: Desktop.enabled
 										focused: root.cur === iconsTile
 										onTriggered: Desktop.toggle()
-									}
-
-									MiniTile {
-										id: lyricsTile
-
-										Layout.fillHeight: true
-
-										visible: Config.lyrics
-										icon: Config.icons.music
-										label: "Lyrics"
-										on: Lyrics.shown
-										focused: root.cur === lyricsTile
-										onTriggered: Lyrics.toggle()
-									}
-
-									MiniTile {
-										id: inboxTile
-
-										Layout.fillHeight: true
-
-										icon: Config.icons.inbox
-										label: Notifs.count > 0 ? "Inbox · " + Notifs.count : "Inbox"
-										focused: root.cur === inboxTile
-										onTriggered: {
-											root.dismiss();
-											Notifs.centerToggled();
-										}
 									}
 								}
 
