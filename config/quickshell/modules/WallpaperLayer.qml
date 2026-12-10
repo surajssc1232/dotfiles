@@ -120,8 +120,6 @@ PanelWindow {
 		anchors.margins: 28
 		width: implicitWidth
 		height: implicitHeight
-		onHeightChanged: if (root.modelData === Quickshell.screens[0]) Spotify.graphsHeight = height
-		Component.onCompleted: if (root.modelData === Quickshell.screens[0]) Spotify.graphsHeight = height
 	}
 
 	Component.onCompleted: {

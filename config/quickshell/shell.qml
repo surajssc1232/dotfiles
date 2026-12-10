@@ -46,15 +46,6 @@ ShellRoot {
 		ProcessSidebar {}
 	}
 
-	// Spotify in Helium, on the main monitor above the system graphs.
-	// Through Variants so it is made once the monitor is known; at startup
-	// screens can still be empty, and a window built with no screen never maps.
-	Variants {
-		model: Quickshell.screens.slice(0, 1)
-
-		SpotifyCard {}
-	}
-
 	// One bar per connected monitor, created and destroyed as they come and go.
 	Variants {
 		model: Quickshell.screens
