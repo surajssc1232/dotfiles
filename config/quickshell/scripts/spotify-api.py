@@ -272,10 +272,9 @@ def radio(seed_id):
     genre. Spotify's recommendation API is closed to apps, so this is ours."""
     import random
     from concurrent.futures import ThreadPoolExecutor
-    seed = call("GET", "/tracks/" + seed_id)
-    main = (seed.get("artists") or [{}])[0]
     tok = token()
 
+    # Never fail(): this runs beside the play request, which owns the reply.
     def get(path):
         try:
             req = urllib.request.Request(API + path, headers={"Authorization": "Bearer " + tok})
@@ -284,20 +283,31 @@ def radio(seed_id):
         except Exception:
             return {}
 
-    main_top = get("/artists/%s/top-tracks" % main["id"]).get("tracks", [])
-    # Artists who appear alongside this one, from the seed and their hits.
-    collab = []
-    for t in [seed] + main_top:
-        for a_ in t.get("artists", []):
-            if a_["id"] != main["id"] and a_["id"] not in collab:
-                collab.append(a_["id"])
-    info = get("/artists/" + main["id"])
-    genres = info.get("genres", [])
-    with ThreadPoolExecutor(8) as ex:
-        collab_tops = list(ex.map(lambda i: get("/artists/%s/top-tracks" % i).get("tracks", [])[:5], collab[:8]))
-        genre_hits = list(ex.map(lambda g: (get("/search?" + urllib.parse.urlencode(
-            {"q": 'genre:"%s"' % g, "type": "track", "limit": 20})).get("tracks") or {}).get("items", []), genres[:2]))
-        mine = get("/me/top/tracks?limit=50&time_range=short_term").get("items", [])
+    seed = get("/tracks/" + seed_id)
+    main = (seed.get("artists") or [{}])[0]
+    if not main.get("id"):
+        return []
+
+    # Two rounds of requests in parallel: what only needs the artist, then
+    # what needs the first round's answers.
+    with ThreadPoolExecutor(10) as ex:
+        f_top = ex.submit(get, "/artists/%s/top-tracks" % main["id"])
+        f_info = ex.submit(get, "/artists/" + main["id"])
+        f_mine = ex.submit(get, "/me/top/tracks?limit=50&time_range=short_term")
+        main_top = f_top.result().get("tracks", [])
+        # Artists who appear alongside this one, from the seed and their hits.
+        collab = []
+        for t in [seed] + main_top:
+            for a_ in t.get("artists", []):
+                if a_["id"] != main["id"] and a_["id"] not in collab:
+                    collab.append(a_["id"])
+        f_collab = [ex.submit(get, "/artists/%s/top-tracks" % i) for i in collab[:8]]
+        genres = f_info.result().get("genres", [])
+        f_genre = [ex.submit(get, "/search?" + urllib.parse.urlencode(
+            {"q": 'genre:"%s"' % g, "type": "track", "limit": 20})) for g in genres[:2]]
+        collab_tops = [f.result().get("tracks", [])[:5] for f in f_collab]
+        genre_hits = [(f.result().get("tracks") or {}).get("items", []) for f in f_genre]
+        mine = f_mine.result().get("items", [])
     # Your own favourites from the same genres or the same artists.
     gset = set(genres)
     fav = [t for t in mine if any(a_["id"] == main["id"] or a_["id"] in collab for a_ in t.get("artists", []))]
@@ -319,8 +329,11 @@ def radio(seed_id):
                 break
     # If genre data was thin, fill with more of the main artist's catalogue.
     if len(picked) < 15:
-        for al in get("/artists/%s/albums?include_groups=album,single&limit=10" % main["id"]).get("items", []):
-            for t in get("/albums/%s/tracks?limit=10" % al["id"]).get("items", []):
+        als = get("/artists/%s/albums?include_groups=album,single&limit=10" % main["id"]).get("items", [])
+        with ThreadPoolExecutor(10) as ex:
+            tracks = list(ex.map(lambda al: get("/albums/%s/tracks?limit=10" % al["id"]).get("items", []), als))
+        for ts in tracks:
+            for t in ts:
                 if t["id"] not in seen:
                     seen.add(t["id"]); picked.append(t["uri"])
             if len(picked) >= 30:
@@ -366,7 +379,8 @@ def device():
     """The Spotify Web Player in Helium -- the only place music plays.
 
     No tab open: open Spotify in Helium and wait for it to show up as a
-    Connect device (a few seconds while the page loads)."""
+    Connect device (a few seconds while the page loads). A player that has
+    only just appeared can turn the first command down; play() retries."""
     def helium(devs):
         for d in devs:
             n = d["name"].lower()
@@ -380,13 +394,31 @@ def device():
     import subprocess
     subprocess.Popen(["helium", "https://open.spotify.com"], stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
-    for _ in range(30):
-        time.sleep(1)
+    for _ in range(60):
+        time.sleep(0.5)
         dev = helium(call("GET", "/me/player/devices").get("devices", []))
         if dev:
-            time.sleep(1)  # let the page finish setting up
             return dev
     fail("player_failed")
+
+
+def play(dev, body):
+    """Start playback, retrying briefly while a fresh player is still waking up."""
+    for _ in range(8):
+        req = urllib.request.Request(API + "/me/player/play?" + urllib.parse.urlencode({"device_id": dev}),
+                                     data=json.dumps(body).encode(), method="PUT",
+                                     headers={"Authorization": "Bearer " + token(),
+                                              "Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req, timeout=15).read()
+            return
+        except urllib.error.HTTPError as e:
+            if e.code not in (404, 502, 503):
+                break
+        except Exception:
+            pass
+        time.sleep(0.5)
+    call("PUT", "/me/player/play", {"device_id": dev}, body)  # last try; reports the error
 
 
 def main():
@@ -619,20 +651,29 @@ def main():
         # play URI [CONTEXT]: a track inside a context, a context, or a lone track
         uri, ctx = a[1], (a[2] if len(a) > 2 else "")
         if uri.startswith("spotify:track:") and not ctx:
-            # A lone song: start it with a radio-style queue behind it.
-            try:
-                follow = radio(uri.split(":")[-1])
-            except SystemExit:
-                raise
-            except Exception:
-                follow = []
+            # A lone song: start it with a radio-style queue behind it. The
+            # player is looked up (or opened) while the queue is built.
+            import threading
+            token()  # refresh the login here, not inside the thread
+            follow = []
+
+            def build():
+                try:
+                    follow.extend(radio(uri.split(":")[-1]))
+                except BaseException:
+                    pass
+            th = threading.Thread(target=build, daemon=True)
+            th.start()
+            dev = device()
+            th.join()
             body = {"uris": [uri] + follow}
         elif uri.startswith("spotify:track:"):
             body = {"context_uri": ctx, "offset": {"uri": uri}}
+            dev = device()
         else:
             body = {"context_uri": uri}
-        dev = device()
-        call("PUT", "/me/player/play", {"device_id": dev} if dev else None, body)
+            dev = device()
+        play(dev, body)
         out({"ok": True})
 
     if cmd == "enqueue":
