@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Rolling CPU, memory and network history for the desktop graphs.
+// Rolling CPU, memory, network history and power draw for the desktop graphs.
 // One sample a second, the last `length` kept.
 Singleton {
 	id: root
@@ -15,11 +15,13 @@ Singleton {
 	property var mem: []      // percent
 	property var down: []     // bytes/s
 	property var up: []       // bytes/s
+	property real watts: -1   // whole-platform draw (RAPL psys); -1 = unreadable
 
 	property real lastIdle: 0
 	property real lastTotal: 0
 	property real lastRx: -1
 	property real lastTx: -1
+	property real lastEnergy: -1
 
 	// One new array per sample (not concat + slice): this runs every second
 	// forever, so it is most of the shell's garbage.
@@ -47,7 +49,7 @@ Singleton {
 	Process {
 		id: sampler
 
-		command: ["sh", "-c", "head -n1 /proc/stat; head -n3 /proc/meminfo; tail -n +3 /proc/net/dev"]
+		command: ["sh", "-c", "head -n1 /proc/stat; head -n3 /proc/meminfo; tail -n +3 /proc/net/dev; echo E $(cat /sys/class/powercap/intel-rapl:1/energy_uj 2>/dev/null)"]
 
 		stdout: StdioCollector {
 			onStreamFinished: root.parse(this.text)
@@ -87,5 +89,12 @@ Singleton {
 		}
 		root.lastRx = rx;
 		root.lastTx = tx;
+
+		// psys energy in microjoules; the delta over one second is watts.
+		// The counter wraps, so a backwards step just skips a sample.
+		const e = Number((lines.find(l => l.startsWith("E ")) ?? "").slice(2).trim() || NaN);
+		if (isNaN(e)) root.watts = -1;
+		else if (root.lastEnergy >= 0 && e >= root.lastEnergy) root.watts = (e - root.lastEnergy) / 1e6;
+		root.lastEnergy = isNaN(e) ? -1 : e;
 	}
 }

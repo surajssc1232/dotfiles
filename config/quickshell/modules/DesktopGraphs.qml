@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Services.UPower
 import qs
 import qs.services
 import qs.widgets
@@ -119,6 +120,31 @@ Rectangle {
 			series2: SysStats.up
 			max: 0
 			lineColor: Config.yellow
+		}
+
+		// One-line power readout: whole-machine draw from RAPL psys when
+		// readable (needs the udev rule in /etc/nixos hardware.nix), else the
+		// battery's discharge rate from UPower.
+		RowLayout {
+			id: power
+
+			readonly property var dev: UPower.displayDevice
+			readonly property real rate: Math.abs(dev?.changeRate ?? 0)
+
+			visible: SysStats.watts >= 0 || (dev?.isLaptopBattery ?? false)
+			Layout.fillWidth: true
+			spacing: 6
+
+			Label { text: Config.icons.charging; color: Config.red; font.pixelSize: Config.fontSize - 1 }
+			Label { text: "Power"; color: Config.fgDim; font.pixelSize: Config.fontSize - 1 }
+			Item { Layout.fillWidth: true }
+			Label {
+				font.bold: true
+				font.pixelSize: Config.fontSize - 1
+				text: SysStats.watts >= 0 ? SysStats.watts.toFixed(1) + "W"
+					: power.dev?.state === UPowerDeviceState.Discharging ? power.rate.toFixed(1) + "W"
+					: "—"
+			}
 		}
 	}
 }

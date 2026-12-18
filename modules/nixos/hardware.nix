@@ -63,6 +63,12 @@ in
     power-profiles-daemon.enable = true;
     udev = {
       packages = [ pkgs.game-devices-udev-rules ];
+      # Let wheel read the RAPL energy counters, for the shell's desktop
+      # power readout. Root-only by default (power side-channel), so this
+      # stays group-limited rather than world-readable.
+      extraRules = ''
+        SUBSYSTEM=="powercap", ACTION=="add", RUN+="${pkgs.coreutils}/bin/chgrp wheel /sys%p/energy_uj", RUN+="${pkgs.coreutils}/bin/chmod g+r /sys%p/energy_uj"
+      '';
     };
   };
 }
