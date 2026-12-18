@@ -122,9 +122,10 @@ Rectangle {
 			lineColor: Config.yellow
 		}
 
-		// One-line power readout: whole-machine draw from RAPL psys when
-		// readable (needs the udev rule in /etc/nixos hardware.nix), else the
-		// battery's discharge rate from UPower.
+		// One-line power readout. On battery, UPower's discharge rate is the
+		// true whole-machine draw. On AC nothing measures that, so it falls
+		// back to the RAPL CPU package (needs the udev rule in /etc/nixos
+		// hardware.nix), shown with a "CPU" tag.
 		RowLayout {
 			id: power
 
@@ -141,8 +142,9 @@ Rectangle {
 			Label {
 				font.bold: true
 				font.pixelSize: Config.fontSize - 1
-				text: SysStats.watts >= 0 ? SysStats.watts.toFixed(1) + "W"
-					: power.dev?.state === UPowerDeviceState.Discharging ? power.rate.toFixed(1) + "W"
+				text: power.dev?.state === UPowerDeviceState.Discharging && power.rate > 0
+					? power.rate.toFixed(1) + "W"
+					: SysStats.watts >= 0 ? "CPU " + SysStats.watts.toFixed(1) + "W"
 					: "—"
 			}
 		}

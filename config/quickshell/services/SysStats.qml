@@ -15,7 +15,7 @@ Singleton {
 	property var mem: []      // percent
 	property var down: []     // bytes/s
 	property var up: []       // bytes/s
-	property real watts: -1   // whole-platform draw (RAPL psys); -1 = unreadable
+	property real watts: -1   // CPU package draw (RAPL); -1 = unreadable
 
 	property real lastIdle: 0
 	property real lastTotal: 0
@@ -49,7 +49,7 @@ Singleton {
 	Process {
 		id: sampler
 
-		command: ["sh", "-c", "head -n1 /proc/stat; head -n3 /proc/meminfo; tail -n +3 /proc/net/dev; echo E $(cat /sys/class/powercap/intel-rapl:1/energy_uj 2>/dev/null)"]
+		command: ["sh", "-c", "head -n1 /proc/stat; head -n3 /proc/meminfo; tail -n +3 /proc/net/dev; echo E $(cat /sys/class/powercap/intel-rapl:0/energy_uj 2>/dev/null)"]
 
 		stdout: StdioCollector {
 			onStreamFinished: root.parse(this.text)
@@ -90,7 +90,9 @@ Singleton {
 		root.lastRx = rx;
 		root.lastTx = tx;
 
-		// psys energy in microjoules; the delta over one second is watts.
+		// CPU package energy in microjoules; the delta over one second is
+		// watts. (psys would be whole-platform, but on this laptop it reads
+		// below the package, so it is not trustworthy.)
 		// The counter wraps, so a backwards step just skips a sample.
 		const e = Number((lines.find(l => l.startsWith("E ")) ?? "").slice(2).trim() || NaN);
 		if (isNaN(e)) root.watts = -1;
