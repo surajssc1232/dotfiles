@@ -76,6 +76,7 @@ PanelWindow {
 		if (root.visible) {
 			root.takeFocus();
 			intro.restart();
+			grow.play();
 		}
 	}
 
@@ -109,17 +110,19 @@ PanelWindow {
 		// Pops in on open, the same way the bar's menus do.
 		transformOrigin: Config.barAtBottom ? Item.Bottom : Item.Top
 
+		// The island's grow, played each time it is shown.
+		transform: Grow {
+			id: grow
+			target: card
+			anchorY: Config.barAtBottom ? 1 : 0
+		}
+
 		ParallelAnimation {
 			id: intro
 
 			NumberAnimation {
 				target: card; property: "opacity"
-				from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic
-			}
-			NumberAnimation {
-				target: card; property: "scale"
-				from: 0.88; to: 1; duration: 280
-				easing.type: Easing.OutBack; easing.overshoot: 1.3
+				from: 0; to: 1; duration: Config.growFadeIn; easing.type: Easing.OutCubic
 			}
 		}
 

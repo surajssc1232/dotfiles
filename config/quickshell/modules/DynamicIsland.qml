@@ -3,6 +3,8 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
+import Quickshell.Services.SystemTray
+import Quickshell.Io
 import qs
 import qs.services
 import qs.widgets
@@ -13,14 +15,22 @@ import qs.widgets
 // Collapsed, it shows the most important thing happening, in this order:
 //   volume / brightness change  >  an announcement (notification, timer done,
 //   charger, Bluetooth device, track change)  >  screen recording  >
-//   countdown  >  stopwatch  >  music  >  clock and weather.
+//   countdown  >  stopwatch  >  clock and weather.
 // A second activity, if there is one, rides alongside in a small bubble.
+// While music plays, its cover spins in a circle on the left; hovering it
+// opens the player (cover, track, seek, controls), and it folds back into
+// the circle when the pointer leaves. Click it to play/pause, scroll for
+// next/previous.
 //
-// Expanded, it has six pages: home, bar, media, controls, timer and system.
-// "Bar" carries every pill of the old top bar — workspaces, window title,
-// clock and calendar, weather, resources, network, NixOS, tray, notification
-// centre, volume and mixer, battery, control centre — each with its own menu,
-// which opens upward out of the island.
+// Expanded, it has four pages: home, controls, timer and system.
+// Nothing of the old top bar is shown twice: what the island already shows
+// opens that bar menu, upward out of the island —
+//   clock / events -> calendar        weather card -> weather panel
+//   battery / power profile -> power  Wi-Fi -> network list
+//   Bluetooth -> devices              volume, mic, mixer -> mixer
+//   notifications / Silent -> centre  CPU, RAM -> storage
+//   NixOS -> generations              cog by the tabs -> control centre
+// Tiles that have a menu show a small arrow; right-click opens it too.
 //
 // Collapsed: click opens it, right-click plays/pauses, scroll changes volume;
 // the workspace numbers on the resting pill switch workspace.
@@ -38,19 +48,17 @@ PanelWindow {
 		: Recorder.recording ? "recording"
 		: Island.timerActive ? "timer"
 		: Island.swRunning ? "stopwatch"
-		: Island.player?.isPlaying ? "media"
 		: "idle"
 
 	// The runner-up, for the side bubble. Only real activities qualify; the
 	// clock never does.
 	readonly property string secondary: {
 		if (root.mode === "expanded") return "";
-		const order = ["recording", "timer", "stopwatch", "media"];
+		const order = ["recording", "timer", "stopwatch"];
 		const live = {
 			recording: Recorder.recording,
 			timer: Island.timerActive,
 			stopwatch: Island.swRunning,
-			media: Island.player?.isPlaying ?? false
 		};
 		const start = order.indexOf(root.mode);
 		for (let i = 0; i < order.length; i++) {
@@ -62,15 +70,21 @@ PanelWindow {
 
 	readonly property bool isNotification: Island.flash?.kind === "notification"
 
+	// A notification's own buttons, bar the default one (that is a click on
+	// the notification itself).
+	readonly property var flashActions: root.isNotification
+		? (Island.flash?.notification?.actions ?? []).filter(a => a.identifier !== "default" && a.text).slice(0, 3)
+		: []
+
 	readonly property size target: {
 		switch (root.mode) {
-		case "expanded": return Qt.size(500, 400);
+		case "expanded": return Qt.size(500, Island.page === "controls" ? 520 : 400);
 		case "osd": return Qt.size(290, 40);
-		case "flash": return root.isNotification ? Qt.size(400, 56) : Qt.size(320, 46);
+		case "flash": return root.isNotification
+			? Qt.size(420, root.flashActions.length ? 96 : 56) : Qt.size(320, 46);
 		case "recording": return Qt.size(210, 36);
 		case "timer": return Qt.size(230, 36);
 		case "stopwatch": return Qt.size(200, 36);
-		case "media": return Qt.size(340, 40);
 		default: return Qt.size(idleRow.implicitWidth + 36, 34);
 		}
 	}
@@ -88,7 +102,7 @@ PanelWindow {
 	margins.bottom: Config.barMargin + 2
 
 	implicitWidth: 620
-	implicitHeight: 420
+	implicitHeight: 540
 
 	color: "transparent"
 	// Windows stay clear of the resting pill, as they did of the top bar.
@@ -106,6 +120,308 @@ PanelWindow {
 	function popupOpened(open: bool) {
 		if (open) Island.expanded = false;
 	}
+
+	// ---- the bar's menus, opened from what the island shows ----
+	function openCalendar() { dockClock.clicked(null); }
+	function openWeather() { dockWeather.clicked(null); }
+	function openPower() { dockBattery.clicked(null); }
+	function openNix() { dockNix.clicked(null); }
+	function openWallpaper() { wallLayer.open = !wallLayer.open; }
+	function openThemes() { themeLayer.open = !themeLayer.open; }
+	function openProcesses() { procLayer.open = !procLayer.open; }
+	function openRecorder() { recLayer.open = !recLayer.open; }
+	function openSession() { sessionLayer.open = !sessionLayer.open; }
+	function lock() {
+		Island.expanded = false;
+		Lock.lock();
+	}
+
+	// ---- recording, as the control centre started it ----
+	// A short delay lets the island fold away first, so the first frames are
+	// not of it. "select" asks slurp for a region.
+	function startRecording(geometry: string) {
+		Island.expanded = false;
+		if (geometry === "select") regionDelay.restart();
+		else fullDelay.restart();
+	}
+
+	Timer {
+		id: fullDelay
+		interval: 250
+		onTriggered: Recorder.start("")
+	}
+
+	Timer {
+		id: regionDelay
+		interval: 250
+		onTriggered: {
+			// Dimmed rather than slurp's near-invisible white wash, bordered in
+			// the accent. stdin is /dev/null: otherwise slurp waits for a list
+			// of boxes on it before showing anything.
+			const accent = String(Config.accent).replace("#", "").slice(-6);
+			picker.command = ["sh", "-c", 'exec slurp "$@" < /dev/null', "sh", "-d",
+				"-b", "#00000088", "-c", "#" + accent + "ff", "-s", "#00000000",
+				"-w", "2", "-f", "%x,%y %wx%h"];
+			picker.running = true;
+		}
+	}
+
+	Process {
+		id: picker
+
+		stdout: StdioCollector { id: pickerOut }
+		stderr: StdioCollector { id: pickerErr }
+
+		// Escape in slurp is "selection cancelled", not an error.
+		onExited: code => {
+			const geometry = pickerOut.text.trim();
+			if (code === 0 && geometry) {
+				Recorder.start(geometry);
+				return;
+			}
+			const why = pickerErr.text.trim();
+			if (!why || /cancel/i.test(why)) return;
+			Quickshell.execDetached({
+				command: ["notify-send", "-a", "Recorder", "-u", "critical", "Region selection failed", why]
+			});
+		}
+	}
+	function openMixer() { Audio.mixerToggleRequested(); }
+	function openNotifs() { Notifs.centerToggled(); }
+	function openWifi() { wifiLayer.open = !wifiLayer.open; }
+	function openBluetooth() { btLayer.open = !btLayer.open; }
+	function openStorage() {
+		Island.expanded = false;
+		Storage.toggle();
+	}
+
+	// qs ipc call island menu <name>. Answered by the focused monitor's
+	// island only, so one call opens one menu.
+	Connections {
+		target: Island
+		function onMenuRequested(name: string) {
+			const output = Niri.workspaces.find(w => w.is_focused)?.output ?? "";
+			const focused = Quickshell.screens.find(s => s.name === output) ?? Quickshell.screens[0];
+			if (root.screen !== focused) return;
+			const open = {
+				calendar: root.openCalendar, weather: root.openWeather, power: root.openPower,
+				wifi: root.openWifi, bluetooth: root.openBluetooth, mixer: root.openMixer,
+				notifications: root.openNotifs, storage: root.openStorage, nix: root.openNix,
+				settings: () => Island.open("controls"), wallpaper: root.openWallpaper,
+				themes: root.openThemes, processes: root.openProcesses, recorder: root.openRecorder,
+				session: root.openSession
+			}[name];
+			if (open) open();
+		}
+	}
+
+	// The bar pills that own those menus. Never seen and never clicked
+	// directly (disabled, and under the island): they sit at the island's
+	// centre so every menu opens centred above it. The control centre's,
+	// mixer's and notification centre's keybinds reach them here too.
+	Item {
+		id: dock
+
+		anchors.horizontalCenter: parent.horizontalCenter
+		anchors.bottom: parent.bottom
+		width: 1
+		height: Config.islandHeight
+		opacity: 0
+		enabled: false
+
+		Clock { id: dockClock; anchors.centerIn: parent }
+		IslandWeather { id: dockWeather; anchors.centerIn: parent }
+		Battery { id: dockBattery; anchors.centerIn: parent }
+		Volume { anchors.centerIn: parent }
+		NotificationCenter { anchors.centerIn: parent }
+		NixPill { id: dockNix; anchors.centerIn: parent }
+		Resources { anchors.centerIn: parent }
+
+		// Wi-Fi and Bluetooth have no pill of their own; their lists live in
+		// the control centre, and are shown here on their own as well.
+		PopupLayer {
+			id: wifiLayer
+
+			anchorItem: dock
+			contentWidth: 400
+			contentHeight: wifiPane.implicitHeight + Config.inset * 2
+			// For the password field.
+			keyboardFocus: wifiLayer.open
+
+			Panel {
+				anchors.fill: parent
+				focus: true
+				Keys.onEscapePressed: wifiLayer.open = false
+
+				WifiPanel {
+					id: wifiPane
+					anchors.fill: parent
+					anchors.margins: Config.inset
+					active: wifiLayer.open
+				}
+			}
+		}
+
+		PopupLayer {
+			id: btLayer
+
+			anchorItem: dock
+			contentWidth: 400
+			contentHeight: btPane.implicitHeight + Config.inset * 2
+
+			Panel {
+				anchors.fill: parent
+
+				BluetoothPanel {
+					id: btPane
+					anchors.fill: parent
+					anchors.margins: Config.inset
+					active: btLayer.open
+				}
+			}
+		}
+
+		// The control centre's other panes, each on its own now.
+		PopupLayer {
+			id: wallLayer
+
+			anchorItem: dock
+			contentWidth: 440
+			contentHeight: wallPane.implicitHeight + Config.inset * 2
+
+			Panel {
+				anchors.fill: parent
+
+				WallpaperPanel {
+					id: wallPane
+					anchors.fill: parent
+					anchors.margins: Config.inset
+					active: wallLayer.open
+				}
+			}
+		}
+
+		PopupLayer {
+			id: themeLayer
+
+			anchorItem: dock
+			contentWidth: 440
+			contentHeight: themePane.implicitHeight + Config.inset * 2
+
+			Panel {
+				anchors.fill: parent
+
+				ThemePanel {
+					id: themePane
+					anchors.fill: parent
+					anchors.margins: Config.inset
+					active: themeLayer.open
+				}
+			}
+		}
+
+		PopupLayer {
+			id: procLayer
+
+			anchorItem: dock
+			contentWidth: 460
+			contentHeight: procPane.implicitHeight + Config.inset * 2
+
+			Panel {
+				anchors.fill: parent
+
+				ProcessList {
+					id: procPane
+					anchors.fill: parent
+					anchors.margins: Config.inset
+					active: procLayer.open
+					framed: false
+					rows: 10
+				}
+			}
+		}
+
+		PopupLayer {
+			id: recLayer
+
+			anchorItem: dock
+			contentWidth: 400
+			contentHeight: recPane.implicitHeight + Config.inset * 2
+
+			Panel {
+				anchors.fill: parent
+
+				RecorderPanel {
+					id: recPane
+					anchors.fill: parent
+					anchors.margins: Config.inset
+					active: recLayer.open
+					onRequested: geometry => {
+						recLayer.open = false;
+						root.startRecording(geometry);
+					}
+				}
+			}
+		}
+
+		// Suspend, log out, restart, shut down. All but suspend ask once
+		// more before acting: none of them should be one stray click away.
+		PopupLayer {
+			id: sessionLayer
+
+			anchorItem: dock
+			contentWidth: sessionRow.implicitWidth + Config.inset * 2
+			contentHeight: sessionRow.implicitHeight + Config.inset * 2
+
+			Panel {
+				anchors.fill: parent
+
+				RowLayout {
+					id: sessionRow
+					anchors.centerIn: parent
+					spacing: 8
+
+					SessionButton {
+						icon: Config.icons.sleep
+						name: "Suspend"
+						onConfirmed: Quickshell.execDetached({ command: ["systemctl", "suspend"] })
+					}
+
+					SessionButton {
+						icon: Config.icons.lock
+						name: "Lock"
+						onConfirmed: root.lock()
+					}
+
+					// Ends the systemd session rather than killing the compositor;
+					// terminate-user is the fallback when no session id is set.
+					SessionButton {
+						icon: Config.icons.logout
+						name: "Log out"
+						confirm: true
+						onConfirmed: Quickshell.execDetached({ command: ["sh", "-c",
+							'loginctl terminate-session "${XDG_SESSION_ID:-}" || loginctl terminate-user "$USER"'] })
+					}
+
+					SessionButton {
+						icon: Config.icons.refresh
+						name: "Restart"
+						confirm: true
+						onConfirmed: Quickshell.execDetached({ command: ["systemctl", "reboot"] })
+					}
+
+					SessionButton {
+						icon: Config.icons.power
+						name: "Shut down"
+						confirm: true
+						risky: true
+						onConfirmed: Quickshell.execDetached({ command: ["systemctl", "poweroff"] })
+					}
+				}
+			}
+		}
+	}
+
 	WlrLayershell.layer: WlrLayer.Overlay
 	WlrLayershell.namespace: "quickshell-island"
 
@@ -115,6 +431,8 @@ PanelWindow {
 		item: root.hidden ? null : island
 
 		Region { item: bubble.visible && !root.hidden ? bubble : null }
+		Region { item: mediaBubble.visible && !root.hidden ? mediaBubble : null }
+		Region { item: mediaCard.visible && !root.hidden ? mediaCard : null }
 	}
 
 	// Keep-awake, held by the first screen's island only.
@@ -147,6 +465,32 @@ PanelWindow {
 		onTriggered: Island.expanded = false
 	}
 
+	// How long the machine has been up, for the System page.
+	property string uptime: ""
+
+	FileView {
+		id: uptimeFile
+		path: "/proc/uptime"
+		printErrors: false
+	}
+
+	Timer {
+		interval: 60000
+		repeat: true
+		running: true
+		triggeredOnStart: true
+		onTriggered: {
+			uptimeFile.reload();
+			const secs = parseFloat(uptimeFile.text()) || 0;
+			const days = Math.floor(secs / 86400);
+			const hours = Math.floor(secs / 3600) % 24;
+			const mins = Math.floor(secs / 60) % 60;
+			root.uptime = secs <= 0 ? ""
+				: days > 0 ? days + "d " + hours + "h"
+				: hours > 0 ? hours + "h " + mins + "m" : mins + "m";
+		}
+	}
+
 	SystemClock {
 		id: clock
 		precision: SystemClock.Seconds
@@ -170,7 +514,9 @@ PanelWindow {
 		anchors.bottom: parent.bottom
 		anchors.horizontalCenter: parent.horizontalCenter
 		// Shifted left while the bubble is out, so the pair stays centred.
-		anchors.horizontalCenterOffset: bubble.shown ? -(bubble.width + 8) / 2 : 0
+		// Shifted while a bubble is out on either side, so the group stays centred.
+		anchors.horizontalCenterOffset: ((mediaBubble.shown ? mediaBubble.width + 8 : 0)
+			- (bubble.shown ? bubble.width + 8 : 0)) / 2
 
 		width: root.target.width
 		height: root.target.height
@@ -231,7 +577,12 @@ PanelWindow {
 					Recorder.stop();
 					return;
 				case "flash":
-					if (Island.flash.kind === "notification") Notifs.centerToggled();
+					if (Island.flash.kind === "notification") {
+						const n = Island.flash.notification;
+						const def = (n?.actions ?? []).find(a => a.identifier === "default");
+						if (def) def.invoke();
+						else root.openNotifs();
+					}
 					else if (Island.flash.kind === "timer" && Island.flashSticky) {
 						Island.dismissFlash();
 						return;
@@ -241,9 +592,6 @@ PanelWindow {
 				case "timer":
 				case "stopwatch":
 					Island.open("timer");
-					return;
-				case "media":
-					Island.open("media");
 					return;
 				default:
 					Island.toggle();
@@ -350,53 +698,6 @@ PanelWindow {
 			}
 		}
 
-		// ---------- media ----------
-		Face {
-			on: root.mode === "media"
-
-			RowLayout {
-				anchors.fill: parent
-				anchors.leftMargin: 7
-				anchors.rightMargin: 14
-				spacing: 10
-
-				Cover {
-					Layout.preferredWidth: 28
-					Layout.preferredHeight: 28
-					radius: 14
-					spin: Island.player?.isPlaying ?? false
-				}
-
-				Column {
-					Layout.fillWidth: true
-					Layout.minimumWidth: 0
-					spacing: -1
-
-					Marquee {
-						width: parent.width
-						text: Island.player?.trackTitle || Island.player?.identity || ""
-						font.bold: true
-						font.pixelSize: Config.fontSize - 1
-					}
-
-					Label {
-						width: parent.width
-						text: Island.player?.trackArtist ?? ""
-						visible: text !== ""
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 4
-						elide: Text.ElideRight
-					}
-				}
-
-				Bars {
-					Layout.preferredWidth: 26
-					Layout.preferredHeight: 18
-					playing: Island.player?.isPlaying ?? false
-				}
-			}
-		}
-
 		// ---------- osd ----------
 		Face {
 			on: root.mode === "osd"
@@ -460,7 +761,10 @@ PanelWindow {
 			on: root.mode === "flash"
 
 			RowLayout {
-				anchors.fill: parent
+				anchors.left: parent.left
+				anchors.right: parent.right
+				anchors.top: parent.top
+				height: root.isNotification ? 56 : parent.height
 				anchors.leftMargin: root.isNotification ? 9 : 14
 				anchors.rightMargin: 18
 				spacing: 10
@@ -530,6 +834,29 @@ PanelWindow {
 					text: "dismiss"
 					color: Config.fgDim
 					font.pixelSize: Config.fontSize - 4
+				}
+			}
+
+			// The buttons the sending app offered ("Reply", "Open", …).
+			Row {
+				anchors.bottom: parent.bottom
+				anchors.bottomMargin: 10
+				anchors.left: parent.left
+				anchors.leftMargin: 56
+				spacing: 6
+				visible: root.flashActions.length > 0
+
+				Repeater {
+					model: root.flashActions
+
+					Chip {
+						required property var modelData
+						text: modelData.text
+						onClicked: {
+							modelData.invoke();
+							Island.dismissFlash();
+						}
+					}
 				}
 			}
 		}
@@ -643,8 +970,6 @@ PanelWindow {
 					Repeater {
 						model: [
 							{ id: "home", icon: "\uf015", name: "Home" },
-							{ id: "bar", icon: "\uf0c9", name: "Bar" },
-							{ id: "media", icon: Config.icons.music, name: "Media" },
 							{ id: "controls", icon: Config.icons.mixer, name: "Controls" },
 							{ id: "timer", icon: Config.icons.clockFace, name: "Timer" },
 							{ id: "system", icon: Config.icons.cpu, name: "System" }
@@ -662,6 +987,16 @@ PanelWindow {
 					Item { Layout.fillWidth: true }
 
 					Chip {
+						icon: Config.icons.lock
+						onClicked: root.lock()
+					}
+
+					Chip {
+						icon: Config.icons.power
+						onClicked: root.openSession()
+					}
+
+					Chip {
 						icon: Config.icons.close
 						onClicked: Island.expanded = false
 					}
@@ -673,8 +1008,6 @@ PanelWindow {
 					Layout.fillHeight: true
 
 					HomePage { on: Island.page === "home" }
-					BarPage { on: Island.page === "bar" }
-					MediaPage { on: Island.page === "media" }
 					ControlsPage { on: Island.page === "controls" }
 					TimerPage { on: Island.page === "timer" }
 					SystemPage { on: Island.page === "system" }
@@ -733,15 +1066,6 @@ PanelWindow {
 			color: Config.red
 		}
 
-		Cover {
-			anchors.centerIn: parent
-			visible: bubble.kind === "media"
-			width: parent.width - 10
-			height: width
-			radius: width / 2
-			spin: Island.player?.isPlaying ?? false
-		}
-
 		Label {
 			anchors.centerIn: parent
 			visible: bubble.kind === "stopwatch" || bubble.kind === "timer"
@@ -758,7 +1082,253 @@ PanelWindow {
 			cursorShape: Qt.PointingHandCursor
 			onClicked: {
 				if (bubble.kind === "recording") Recorder.stop();
-				else Island.open(bubble.kind === "media" ? "media" : "timer");
+				else Island.open("timer");
+			}
+		}
+	}
+
+
+	// ================================================================
+	// Media: a spinning cover on the left while something plays, and the
+	// player itself while the pointer is over it
+	// ================================================================
+	Rectangle {
+		id: mediaBubble
+
+		readonly property bool shown: (Island.player?.isPlaying ?? false) && root.mode !== "expanded"
+
+		anchors.bottom: parent.bottom
+		anchors.right: island.left
+		anchors.rightMargin: 8
+		width: 38
+		height: 38
+		radius: width / 2
+		color: Config.bg
+		border.width: 1
+		border.color: mediaHover.hovered || cardHover.hovered ? Config.accent : Config.border
+
+		visible: opacity > 0
+		opacity: shown && !root.hidden ? 1 : 0
+		scale: shown ? 1 : 0.4
+		Behavior on opacity { NumberAnimation { duration: 220 } }
+		Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
+		Behavior on border.color { ColorAnimation { duration: Config.animFast } }
+
+		Cover {
+			anchors.centerIn: parent
+			width: parent.width - 6
+			height: width
+			radius: width / 2
+			spin: Island.player?.isPlaying ?? false
+		}
+
+		HoverHandler { id: mediaHover }
+
+		MouseArea {
+			anchors.fill: parent
+			cursorShape: Qt.PointingHandCursor
+			onClicked: if (Island.player?.canTogglePlaying) Island.player.togglePlaying()
+			onWheel: wheel => {
+				const p = Island.player;
+				if (!p) return;
+				if (wheel.angleDelta.y < 0 && p.canGoNext) p.next();
+				else if (wheel.angleDelta.y > 0 && p.canGoPrevious) p.previous();
+			}
+		}
+	}
+
+	// Open while the pointer is on the cover or the card, and a moment after
+	// it leaves, so crossing the gap between them does not close it.
+	readonly property bool mediaWanted: mediaBubble.shown && (mediaHover.hovered || cardHover.hovered)
+	property bool mediaOpen: false
+	onMediaWantedChanged: {
+		if (root.mediaWanted) {
+			mediaCloser.stop();
+			root.mediaOpen = true;
+		} else {
+			mediaCloser.restart();
+		}
+	}
+
+	Timer {
+		id: mediaCloser
+		interval: 280
+		onTriggered: root.mediaOpen = root.mediaWanted
+	}
+
+	// Morphs out of the circle exactly as the island morphs out of its pill:
+	// the same size change, overshoot and corner rounding, with the content
+	// fading in a beat later — and folds back into the circle on the way out.
+	Rectangle {
+		id: mediaCard
+
+		readonly property var p: Island.player
+		readonly property int openWidth: 330
+
+		anchors.bottom: mediaBubble.bottom
+		anchors.left: mediaBubble.left
+		width: root.mediaOpen ? openWidth : mediaBubble.width
+		height: root.mediaOpen ? cardCol.implicitHeight + 28 : mediaBubble.height
+		radius: root.mediaOpen ? Config.panelRadius : height / 2
+		color: Config.bg
+		border.width: 1
+		border.color: Config.border
+		clip: true
+
+		visible: (root.mediaOpen || width > mediaBubble.width + 1) && !root.hidden
+
+		Behavior on width { NumberAnimation { duration: root.mediaOpen ? Config.growIn : Config.growOut + 100; easing.type: root.mediaOpen ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: Config.growOvershoot } }
+		Behavior on height { NumberAnimation { duration: root.mediaOpen ? Config.growIn : Config.growOut + 100; easing.type: root.mediaOpen ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: Config.growOvershoot } }
+		Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+
+		HoverHandler { id: cardHover }
+
+		ColumnLayout {
+			id: cardCol
+			// Laid out at full width throughout, so nothing reflows while
+			// the card is still growing.
+			anchors.left: parent.left
+			anchors.top: parent.top
+			anchors.margins: 14
+			width: mediaCard.openWidth - 28
+			spacing: 10
+
+			opacity: root.mediaOpen ? 1 : 0
+			Behavior on opacity {
+				SequentialAnimation {
+					PauseAnimation { duration: root.mediaOpen ? 120 : 0 }
+					NumberAnimation { duration: root.mediaOpen ? 220 : 110; easing.type: Easing.OutCubic }
+				}
+			}
+
+			RowLayout {
+				Layout.fillWidth: true
+				spacing: 12
+
+				Cover {
+					Layout.preferredWidth: 76
+					Layout.preferredHeight: 76
+					radius: 14
+				}
+
+				ColumnLayout {
+					Layout.fillWidth: true
+					Layout.minimumWidth: 0
+					spacing: 1
+
+					Label {
+						Layout.fillWidth: true
+						text: mediaCard.p?.identity ?? ""
+						color: Config.accent
+						font.pixelSize: Config.fontSize - 4
+						font.capitalization: Font.AllUppercase
+						font.letterSpacing: 1
+						elide: Text.ElideRight
+					}
+
+					Label {
+						Layout.fillWidth: true
+						text: mediaCard.p?.trackTitle || "Unknown"
+						font.bold: true
+						wrapMode: Text.Wrap
+						maximumLineCount: 2
+						elide: Text.ElideRight
+					}
+
+					Label {
+						Layout.fillWidth: true
+						text: mediaCard.p?.trackArtist ?? ""
+						visible: text !== ""
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 2
+						elide: Text.ElideRight
+					}
+
+					Item { Layout.fillHeight: true }
+
+					Bars {
+						Layout.preferredWidth: 40
+						Layout.preferredHeight: 14
+						playing: mediaCard.p?.isPlaying ?? false
+						count: 7
+					}
+				}
+			}
+
+			ColumnLayout {
+				Layout.fillWidth: true
+				spacing: 1
+				visible: mediaCard.p?.lengthSupported ?? false
+
+				Slider {
+					Layout.fillWidth: true
+					value: mediaCard.p && mediaCard.p.length > 0 ? mediaCard.p.position / mediaCard.p.length : 0
+					enabled: mediaCard.p?.canSeek ?? false
+					onMoved: v => { if (mediaCard.p) mediaCard.p.position = v * mediaCard.p.length; }
+				}
+
+				RowLayout {
+					Layout.fillWidth: true
+
+					Label {
+						text: Island.format((mediaCard.p?.position ?? 0) * 1000)
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 4
+						font.features: ({ "tnum": 1 })
+					}
+
+					Item { Layout.fillWidth: true }
+
+					Label {
+						text: "-" + Island.format(((mediaCard.p?.length ?? 0) - (mediaCard.p?.position ?? 0)) * 1000)
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 4
+						font.features: ({ "tnum": 1 })
+					}
+				}
+			}
+
+			RowLayout {
+				Layout.alignment: Qt.AlignHCenter
+				spacing: 12
+
+				Round {
+					icon: "\uf074"   // shuffle
+					size: 30
+					active: mediaCard.p?.shuffle ?? false
+					enabled: mediaCard.p?.shuffleSupported ?? false
+					onClicked: mediaCard.p.shuffle = !mediaCard.p.shuffle
+				}
+
+				Round {
+					icon: Config.icons.prev
+					size: 34
+					enabled: mediaCard.p?.canGoPrevious ?? false
+					onClicked: mediaCard.p.previous()
+				}
+
+				Round {
+					icon: mediaCard.p?.isPlaying ? Config.icons.pause : Config.icons.play
+					size: 42
+					filled: true
+					enabled: mediaCard.p?.canTogglePlaying ?? false
+					onClicked: mediaCard.p.togglePlaying()
+				}
+
+				Round {
+					icon: Config.icons.next
+					size: 34
+					enabled: mediaCard.p?.canGoNext ?? false
+					onClicked: mediaCard.p.next()
+				}
+
+				Round {
+					icon: Config.icons.lyrics
+					size: 30
+					active: Lyrics.shown
+					enabled: Config.lyrics
+					onClicked: Lyrics.toggle()
+				}
 			}
 		}
 	}
@@ -775,8 +1345,7 @@ PanelWindow {
 		}
 		readonly property var latest: Notifs.entries[0] ?? null
 
-		ColumnLayout {
-			anchors.fill: parent
+		Scroller {
 			spacing: 10
 
 			// Clock and weather.
@@ -784,27 +1353,51 @@ PanelWindow {
 				Layout.fillWidth: true
 				spacing: 12
 
-				Column {
+				// Clock: opens the calendar.
+				MouseArea {
 					Layout.fillWidth: true
-					spacing: 0
+					Layout.minimumWidth: 0
+					implicitHeight: clockCol.implicitHeight
+					cursorShape: Qt.PointingHandCursor
+					onClicked: root.openCalendar()
 
-					Label {
-						text: Qt.formatTime(clock.date, "hh:mm")
-						font.pixelSize: 44
-						font.bold: true
-						font.features: ({ "tnum": 1 })
-					}
+					Column {
+						id: clockCol
+						width: parent.width
+						spacing: 0
 
-					Label {
-						text: Qt.formatDate(clock.date, "dddd, d MMMM")
-						color: Config.fgDim
+						Label {
+							text: Qt.formatTime(clock.date, "hh:mm")
+							font.pixelSize: 44
+							font.bold: true
+							font.features: ({ "tnum": 1 })
+						}
+
+						Label {
+							text: Qt.formatDate(clock.date, "dddd, d MMMM") + "  " + Config.icons.chevronRight
+							color: Config.fgDim
+						}
+
+						// The focused window, as the bar's title showed it.
+						Label {
+							width: parent.width
+							readonly property var focusedWin: ToplevelManager.activeToplevel
+							text: Config.icons.window + "  " + (focusedWin ? (focusedWin.title || focusedWin.appId || "") : "Desktop")
+							color: Config.fgDim
+							font.pixelSize: Config.fontSize - 3
+							elide: Text.ElideRight
+							topPadding: 4
+						}
 					}
 				}
 
+				// Weather: opens the full weather panel.
 				Card {
 					Layout.preferredWidth: 190
 					Layout.preferredHeight: 78
 					visible: Weather.valid
+					clickable: true
+					onClicked: root.openWeather()
 
 					RowLayout {
 						anchors.fill: parent
@@ -850,10 +1443,12 @@ PanelWindow {
 				}
 			}
 
-			// Today's events.
+			// Today's events: opens the calendar.
 			Card {
 				Layout.fillWidth: true
 				Layout.preferredHeight: 52
+				clickable: true
+				onClicked: root.openCalendar()
 
 				RowLayout {
 					anchors.fill: parent
@@ -890,10 +1485,7 @@ PanelWindow {
 				Layout.fillWidth: true
 				Layout.preferredHeight: 52
 				clickable: true
-				onClicked: {
-					Island.expanded = false;
-					Notifs.centerToggled();
-				}
+				onClicked: root.openNotifs()
 
 				RowLayout {
 					anchors.fill: parent
@@ -943,81 +1535,71 @@ PanelWindow {
 						: Config.icons.battery[Math.min(4, Math.floor(Island.batteryPercent / 21))]
 					text: Island.batteryPercent + "%"
 					tint: Island.batteryPercent <= 15 && !Island.charging ? Config.red : Config.green
+					onClicked: root.openPower()
 				}
 
 				Stat {
 					icon: Network.connected ? Config.icons.wifi : Config.icons.wifiOff
 					text: Network.connected ? Network.activeSsid : "Offline"
 					tint: Config.blue
+					onClicked: root.openWifi()
 				}
 
 				Stat {
-					visible: Bt.connectedDevices.length > 0
+					visible: Bt.available
 					icon: Config.icons.bluetooth
-					text: Bt.connectedDevices.length === 1 ? Bt.label(Bt.connectedDevices[0]) : Bt.connectedDevices.length + " devices"
+					text: !Bt.enabled ? "Off"
+						: Bt.connectedDevices.length === 0 ? "No devices"
+						: Bt.connectedDevices.length === 1 ? Bt.label(Bt.connectedDevices[0])
+						: Bt.connectedDevices.length + " devices"
 					tint: Config.blue
+					onClicked: root.openBluetooth()
 				}
 
 				Item { Layout.fillWidth: true }
-			}
 
-			Item { Layout.fillHeight: true }
-		}
-	}
+				// The tray, as the bar had it: click to activate, middle-click
+				// for the secondary action, right-click for its menu.
+				Repeater {
+					model: SystemTray.items
 
-	// Everything the top bar had, as the very same pills: each keeps its
-	// click, scroll and menu, and the menus open upward out of the island.
-	component BarPage: Face {
-		ColumnLayout {
-			anchors.fill: parent
-			spacing: 10
+					MouseArea {
+						id: trayEntry
+						required property SystemTrayItem modelData
 
-			Section {
-				title: "Workspaces"
+						Layout.preferredWidth: 26
+						Layout.preferredHeight: 26
+						acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+						hoverEnabled: true
+						cursorShape: Qt.PointingHandCursor
 
-				Workspaces {}
+						onClicked: event => {
+							if (event.button === Qt.LeftButton) modelData.activate();
+							else if (event.button === Qt.MiddleButton) modelData.secondaryActivate();
+							else if (modelData.hasMenu) trayMenu.open();
+						}
 
-				WindowTitle {
-					Layout.fillWidth: true
-					Layout.minimumWidth: 0
-					Layout.leftMargin: 4
-					font.pixelSize: Config.fontSize - 1
-				}
-			}
+						Rectangle {
+							anchors.fill: parent
+							radius: 13
+							color: trayEntry.containsMouse ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
+						}
 
-			Section {
-				title: "Time & weather"
+						IconImage {
+							anchors.centerIn: parent
+							width: 16
+							height: 16
+							source: trayEntry.modelData.icon
+						}
 
-				Clock {}
-				IslandWeather {}
-				RecordIndicator {}
-			}
-
-			Section {
-				title: "System"
-
-				Resources {}
-				NetSpeed {}
-				NixPill {}
-			}
-
-			RowLayout {
-				Layout.fillWidth: true
-				spacing: 10
-
-				Section {
-					title: "Tray"
-
-					SysTray {}
-					NotificationCenter {}
-				}
-
-				Section {
-					title: "Quick"
-
-					Volume {}
-					Battery {}
-					Settings {}
+						QsMenuAnchor {
+							id: trayMenu
+							menu: trayEntry.modelData.menu
+							anchor.item: trayEntry
+							anchor.rect.y: -Config.barMargin
+							anchor.gravity: Edges.Top | Edges.Left
+						}
+					}
 				}
 			}
 
@@ -1025,201 +1607,10 @@ PanelWindow {
 		}
 	}
 
-	// A labelled card holding a row of bar pills.
-	component Section: Rectangle {
-		id: sec
-		property string title
-		default property alias content: secRow.data
-
-		Layout.fillWidth: true
-		implicitHeight: secCol.implicitHeight + 16
-		radius: 14
-		color: Config.surfaceGroup
-
-		ColumnLayout {
-			id: secCol
-			anchors.fill: parent
-			anchors.margins: 8
-			anchors.leftMargin: 10
-			spacing: 4
-
-			Label {
-				text: sec.title
-				color: Config.fgDim
-				font.pixelSize: Config.fontSize - 4
-				font.capitalization: Font.AllUppercase
-				font.letterSpacing: 1
-			}
-
-			RowLayout {
-				id: secRow
-				Layout.fillWidth: true
-				spacing: 6
-			}
-		}
-	}
-
-	component MediaPage: Face {
-		readonly property var p: Island.player
-
-		Label {
-			anchors.centerIn: parent
-			visible: !p
-			text: Config.icons.music + "   Nothing playing"
-			color: Config.fgDim
-		}
-
-		ColumnLayout {
-			anchors.fill: parent
-			visible: p !== null
-			spacing: 12
-
-			RowLayout {
-				Layout.fillWidth: true
-				spacing: 14
-
-				Cover {
-					Layout.preferredWidth: 120
-					Layout.preferredHeight: 120
-					radius: 16
-				}
-
-				ColumnLayout {
-					Layout.fillWidth: true
-					Layout.minimumWidth: 0
-					spacing: 2
-
-					Label {
-						Layout.fillWidth: true
-						text: p?.identity ?? ""
-						color: Config.accent
-						font.pixelSize: Config.fontSize - 3
-						font.capitalization: Font.AllUppercase
-						font.letterSpacing: 1
-					}
-
-					Label {
-						Layout.fillWidth: true
-						text: p?.trackTitle || "Unknown"
-						font.pixelSize: Config.fontSize + 4
-						font.bold: true
-						wrapMode: Text.Wrap
-						maximumLineCount: 2
-						elide: Text.ElideRight
-					}
-
-					Label {
-						Layout.fillWidth: true
-						text: p?.trackArtist ?? ""
-						color: Config.fg
-						elide: Text.ElideRight
-					}
-
-					Label {
-						Layout.fillWidth: true
-						text: p?.trackAlbum ?? ""
-						visible: text !== ""
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 2
-						elide: Text.ElideRight
-					}
-
-					Item { Layout.fillHeight: true }
-
-					Bars {
-						Layout.preferredWidth: 60
-						Layout.preferredHeight: 20
-						playing: p?.isPlaying ?? false
-						count: 9
-					}
-				}
-			}
-
-			// Progress, seekable.
-			ColumnLayout {
-				Layout.fillWidth: true
-				spacing: 2
-				visible: p?.lengthSupported ?? false
-
-				Slider {
-					Layout.fillWidth: true
-					value: p && p.length > 0 ? p.position / p.length : 0
-					enabled: p?.canSeek ?? false
-					onMoved: v => { if (p) p.position = v * p.length; }
-				}
-
-				RowLayout {
-					Layout.fillWidth: true
-
-					Label {
-						text: Island.format((p?.position ?? 0) * 1000)
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 3
-						font.features: ({ "tnum": 1 })
-					}
-
-					Item { Layout.fillWidth: true }
-
-					Label {
-						text: "-" + Island.format(((p?.length ?? 0) - (p?.position ?? 0)) * 1000)
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 3
-						font.features: ({ "tnum": 1 })
-					}
-				}
-			}
-
-			// Transport.
-			RowLayout {
-				Layout.alignment: Qt.AlignHCenter
-				spacing: 14
-
-				Round {
-					icon: ""   // shuffle
-					size: 34
-					active: p?.shuffle ?? false
-					enabled: p?.shuffleSupported ?? false
-					onClicked: p.shuffle = !p.shuffle
-				}
-
-				Round {
-					icon: Config.icons.prev
-					size: 40
-					enabled: p?.canGoPrevious ?? false
-					onClicked: p.previous()
-				}
-
-				Round {
-					icon: p?.isPlaying ? Config.icons.pause : Config.icons.play
-					size: 50
-					filled: true
-					enabled: p?.canTogglePlaying ?? false
-					onClicked: p.togglePlaying()
-				}
-
-				Round {
-					icon: Config.icons.next
-					size: 40
-					enabled: p?.canGoNext ?? false
-					onClicked: p.next()
-				}
-
-				Round {
-					icon: Config.icons.lyrics
-					size: 34
-					active: Lyrics.shown
-					enabled: Config.lyrics
-					onClicked: Lyrics.toggle()
-				}
-			}
-
-			Item { Layout.fillHeight: true }
-		}
-	}
-
+	// Everything the old control centre had, in the island's own tiles. A
+	// tile with an arrow has a menu: the arrow or a right-click opens it.
 	component ControlsPage: Face {
-		ColumnLayout {
-			anchors.fill: parent
+		Scroller {
 			spacing: 10
 
 			GridLayout {
@@ -1228,11 +1619,14 @@ PanelWindow {
 				rowSpacing: 8
 				columnSpacing: 8
 
+				// ---- connections ----
 				Toggle {
 					icon: Network.wifiEnabled ? Config.icons.wifi : Config.icons.wifiOff
 					text: Network.connected ? Network.activeSsid : "Wi-Fi"
 					on: Network.wifiEnabled
+					hasMore: true
 					onClicked: Network.setWifiEnabled(!Network.wifiEnabled)
+					onMore: root.openWifi()
 				}
 
 				Toggle {
@@ -1240,14 +1634,25 @@ PanelWindow {
 					text: Bt.connectedDevices.length ? Bt.label(Bt.connectedDevices[0]) : "Bluetooth"
 					on: Bt.enabled
 					enabled: Bt.available
+					hasMore: true
 					onClicked: Bt.setEnabled(!Bt.enabled)
+					onMore: root.openBluetooth()
+				}
+
+				Toggle {
+					icon: Config.icons.plane
+					text: "Airplane"
+					on: Island.airplane
+					onClicked: Island.toggleAirplane()
 				}
 
 				Toggle {
 					icon: Notifs.dnd ? Config.icons.bellOff : Config.icons.bell
 					text: "Silent"
 					on: Notifs.dnd
+					hasMore: true
 					onClicked: Notifs.toggleDnd()
+					onMore: root.openNotifs()
 				}
 
 				Toggle {
@@ -1257,8 +1662,9 @@ PanelWindow {
 					onClicked: NightLight.toggle()
 				}
 
+				// ---- system ----
 				Toggle {
-					icon: ""   // coffee
+					icon: "\uf0f4"   // coffee
 					text: "Awake"
 					on: Island.caffeine
 					onClicked: Island.caffeine = !Island.caffeine
@@ -1268,15 +1674,31 @@ PanelWindow {
 					icon: root.sourceAudio?.muted ? Config.icons.micOff : Config.icons.mic
 					text: root.sourceAudio?.muted ? "Mic off" : "Mic"
 					on: !(root.sourceAudio?.muted ?? true)
+					hasMore: true
 					onClicked: if (root.sourceAudio) root.sourceAudio.muted = !root.sourceAudio.muted
+					onMore: root.openMixer()
 				}
 
 				Toggle {
-					icon: Recorder.recording ? Config.icons.stop : Config.icons.record
+					icon: Power.icon(Power.profile)
+					text: Power.available ? Power.title(Power.profile) : "Power"
+					on: Power.profile === "performance"
+					enabled: Power.available && Power.profiles.length > 0
+					hasMore: true
+					onClicked: root.openPower()
+					onMore: root.openPower()
+				}
+
+				// Click records the whole screen (or stops); the arrow picks
+				// a region and the audio first.
+				Toggle {
+					icon: Recorder.recording ? Config.icons.stop : Config.icons.video
 					text: Recorder.recording ? Recorder.clock() : "Record"
 					on: Recorder.recording
 					danger: Recorder.recording
-					onClicked: Recorder.recording ? Recorder.stop() : Recorder.start("")
+					hasMore: !Recorder.recording
+					onClicked: Recorder.recording ? Recorder.stop() : root.startRecording("")
+					onMore: root.openRecorder()
 				}
 
 				Toggle {
@@ -1287,33 +1709,56 @@ PanelWindow {
 					onClicked: Lyrics.toggle()
 				}
 
+				// ---- desktop ----
 				Toggle {
-					icon: Power.icon(Power.profile)
-					text: Power.available ? Power.title(Power.profile) : "Power"
-					on: Power.profile === "performance"
-					enabled: Power.available && Power.profiles.length > 0
+					icon: Config.icons.image
+					text: "Wallpaper"
+					hasMore: true
+					onClicked: root.openWallpaper()
+					onMore: root.openWallpaper()
+				}
+
+				Toggle {
+					icon: Config.icons.palette
+					text: Config.theme.name ?? "Colors"
+					hasMore: true
+					onClicked: root.openThemes()
+					onMore: root.openThemes()
+				}
+
+				Toggle {
+					icon: Config.icons.cpu
+					text: "Processes"
+					hasMore: true
+					onClicked: root.openProcesses()
+					onMore: root.openProcesses()
+				}
+
+				Toggle {
+					icon: Config.icons.clipboard
+					text: "Clipboard"
 					onClicked: {
-						const list = Power.profiles;
-						Power.set(list[(list.indexOf(Power.profile) + 1) % list.length]);
+						Island.expanded = false;
+						Clipboard.show();
 					}
 				}
 
 				Toggle {
-					icon: Config.icons.mixer
-					text: "Mixer"
-					onClicked: {
-						Island.expanded = false;
-						Audio.mixerToggleRequested();
-					}
+					icon: Config.icons.apps
+					text: "Icons"
+					on: Desktop.enabled
+					onClicked: Desktop.toggle()
 				}
 			}
 
-			// Sliders.
+			// ---- sliders ----
 			SliderRow {
 				icon: root.sinkAudio?.muted ? Config.icons.volMute : Config.icons.volHigh
 				value: (root.sinkAudio?.volume ?? 0) / Config.volumeMax
 				readout: root.sinkAudio?.muted ? "mute" : Math.round((root.sinkAudio?.volume ?? 0) * 100) + "%"
+				hasMore: true
 				onIconClicked: if (root.sinkAudio) root.sinkAudio.muted = !root.sinkAudio.muted
+				onMore: root.openMixer()
 				onMoved: v => {
 					if (!root.sinkAudio) return;
 					root.sinkAudio.muted = false;
@@ -1325,7 +1770,9 @@ PanelWindow {
 				icon: root.sourceAudio?.muted ? Config.icons.micOff : Config.icons.mic
 				value: root.sourceAudio?.volume ?? 0
 				readout: Math.round((root.sourceAudio?.volume ?? 0) * 100) + "%"
+				hasMore: true
 				onIconClicked: if (root.sourceAudio) root.sourceAudio.muted = !root.sourceAudio.muted
+				onMore: root.openMixer()
 				onMoved: v => { if (root.sourceAudio) root.sourceAudio.volume = v; }
 			}
 
@@ -1335,6 +1782,28 @@ PanelWindow {
 				value: Brightness.percent / 100
 				readout: Brightness.percent + "%"
 				onMoved: v => Brightness.set(v * 100)
+			}
+
+			SliderRow {
+				visible: MonitorBrightness.available
+				icon: Config.icons.display
+				value: MonitorBrightness.percent / 100
+				readout: MonitorBrightness.percent + "%"
+				onMoved: v => MonitorBrightness.set(v * 100)
+			}
+
+			// Night light warmth. Dragging it is asking for night light, so it
+			// turns it on; the icon switches it off again.
+			SliderRow {
+				readonly property int span: Config.nightTempMax - Config.nightTempMin
+				icon: Config.icons.nightLight
+				value: (Config.nightTempMax - NightLight.temperature) / span
+				readout: NightLight.enabled ? NightLight.temperature + "K" : "off"
+				onIconClicked: NightLight.toggle()
+				onMoved: v => {
+					NightLight.setTemperature(Config.nightTempMax - v * span);
+					NightLight.setEnabled(true);
+				}
 			}
 
 			Item { Layout.fillHeight: true }
@@ -1536,8 +2005,7 @@ PanelWindow {
 		readonly property real downNow: SysStats.down.length ? SysStats.down[SysStats.down.length - 1] : 0
 		readonly property real upNow: SysStats.up.length ? SysStats.up[SysStats.up.length - 1] : 0
 
-		ColumnLayout {
-			anchors.fill: parent
+		Scroller {
 			spacing: 10
 
 			GridLayout {
@@ -1550,6 +2018,8 @@ PanelWindow {
 				Graph {
 					icon: Config.icons.cpu
 					name: "CPU"
+					clickable: true
+					onClicked: root.openStorage()
 					readout: Math.round(cpuNow) + "%"
 					series: SysStats.cpu
 					max: 100
@@ -1559,6 +2029,8 @@ PanelWindow {
 				Graph {
 					icon: Config.icons.ram
 					name: "Memory"
+					clickable: true
+					onClicked: root.openStorage()
 					readout: Math.round(memNow) + "%"
 					series: SysStats.mem
 					max: 100
@@ -1602,6 +2074,7 @@ PanelWindow {
 						return s;
 					}
 					tint: Config.green
+					onClicked: root.openPower()
 				}
 
 				Stat {
@@ -1616,9 +2089,25 @@ PanelWindow {
 					icon: Power.icon(Power.profile)
 					text: Power.title(Power.profile)
 					tint: Config.accent
+					onClicked: root.openPower()
 				}
 
 				Item { Layout.fillWidth: true }
+
+				Stat {
+					visible: root.uptime !== ""
+					icon: Config.icons.clockFace
+					text: "up " + root.uptime
+					tint: Config.fgDim
+				}
+
+				// NixOS generation, as the bar's pill had it.
+				Stat {
+					icon: Config.distroIcon
+					text: "#" + NixStatus.generation + (NixStatus.pending ? "  ·  rebuild" : "")
+					tint: NixStatus.pending ? Config.yellow : Config.accent
+					onClicked: root.openNix()
+				}
 			}
 		}
 	}
@@ -1626,6 +2115,37 @@ PanelWindow {
 	// ================================================================
 	// Building blocks
 	// ================================================================
+
+	// A page's column that scrolls once it is taller than the island, with a
+	// thin indicator on the right while there is more to see.
+	component Scroller: Flickable {
+		id: sc
+		default property alias content: scCol.data
+		property alias spacing: scCol.spacing
+
+		anchors.fill: parent
+		contentWidth: width
+		contentHeight: scCol.implicitHeight
+		clip: true
+		boundsBehavior: Flickable.StopAtBounds
+		interactive: contentHeight > height
+
+		ColumnLayout {
+			id: scCol
+			width: sc.width - (sc.interactive ? 8 : 0)
+			spacing: 10
+		}
+
+		Rectangle {
+			visible: sc.interactive
+			x: sc.width - 3
+			y: sc.contentY + sc.visibleArea.yPosition * sc.height
+			width: 3
+			height: Math.max(20, sc.visibleArea.heightRatio * sc.height)
+			radius: 1.5
+			color: Qt.alpha(Config.fg, 0.3)
+		}
+	}
 
 	// One layer of the pill, faded in and out with `on`.
 	component Face: Item {
@@ -1840,6 +2360,8 @@ PanelWindow {
 		property string readout
 		signal moved(real v)
 		signal iconClicked()
+		signal more()
+		property bool hasMore: false
 
 		Layout.fillWidth: true
 		spacing: 12
@@ -1848,7 +2370,8 @@ PanelWindow {
 			Layout.preferredWidth: 30
 			Layout.preferredHeight: 30
 			cursorShape: Qt.PointingHandCursor
-			onClicked: sr.iconClicked()
+			acceptedButtons: Qt.LeftButton | Qt.RightButton
+			onClicked: mouse => mouse.button === Qt.RightButton ? sr.more() : sr.iconClicked()
 
 			Rectangle {
 				anchors.fill: parent
@@ -1877,6 +2400,29 @@ PanelWindow {
 			color: Config.fgDim
 			font.pixelSize: Config.fontSize - 2
 			font.features: ({ "tnum": 1 })
+		}
+
+		// Its menu, for a slider that has one (the mixer, for sound).
+		MouseArea {
+			Layout.preferredWidth: 26
+			Layout.preferredHeight: 26
+			visible: sr.hasMore
+			hoverEnabled: true
+			cursorShape: Qt.PointingHandCursor
+			onClicked: sr.more()
+
+			Rectangle {
+				anchors.fill: parent
+				radius: width / 2
+				color: parent.containsMouse ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
+			}
+
+			Label {
+				anchors.centerIn: parent
+				text: Config.icons.chevronRight
+				color: Config.fgDim
+				font.pixelSize: Config.fontSize - 5
+			}
 		}
 	}
 
@@ -2021,16 +2567,27 @@ PanelWindow {
 		}
 	}
 
+	// Small chip; one with an onClicked handler opens the menu behind it.
 	component Stat: Rectangle {
 		id: st
 		property string icon
 		property string text
 		property color tint: Config.accent
+		signal clicked()
 
 		Layout.preferredHeight: 26
 		Layout.preferredWidth: Math.min(180, statRow.implicitWidth + 20)
 		radius: 13
-		color: Config.surfaceGroup
+		color: stTap.containsMouse ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
+		Behavior on color { ColorAnimation { duration: Config.animFast } }
+
+		MouseArea {
+			id: stTap
+			anchors.fill: parent
+			hoverEnabled: true
+			cursorShape: Qt.PointingHandCursor
+			onClicked: st.clicked()
+		}
 
 		RowLayout {
 			id: statRow
@@ -2127,6 +2684,70 @@ PanelWindow {
 		}
 	}
 
+	// One way of ending the session. A `confirm` one turns into "Confirm?"
+	// on the first click and acts on the second, and forgets after a moment.
+	component SessionButton: MouseArea {
+		id: sb
+		property string icon
+		property string name
+		property bool confirm: false
+		property bool risky: false
+		property bool armed: false
+		signal confirmed()
+
+		implicitWidth: 86
+		implicitHeight: 74
+		hoverEnabled: true
+		cursorShape: Qt.PointingHandCursor
+
+		onClicked: {
+			if (sb.confirm && !sb.armed) {
+				sb.armed = true;
+				disarm.restart();
+				return;
+			}
+			sb.armed = false;
+			sb.confirmed();
+		}
+
+		Timer {
+			id: disarm
+			interval: 3000
+			onTriggered: sb.armed = false
+		}
+
+		readonly property color fill: sb.armed ? (sb.risky ? Config.red : Config.accent) : Config.surfaceGroup
+		readonly property color ink: sb.armed ? Config.bg : sb.risky ? Config.red : Config.fg
+
+		Rectangle {
+			anchors.fill: parent
+			radius: Config.radius
+			scale: sb.pressed ? 0.95 : 1
+			color: sb.containsMouse ? Config.hover(sb.fill) : sb.fill
+			Behavior on color { ColorAnimation { duration: Config.animFast } }
+			Behavior on scale { NumberAnimation { duration: Config.animFast } }
+		}
+
+		Column {
+			anchors.centerIn: parent
+			spacing: 6
+
+			Label {
+				anchors.horizontalCenter: parent.horizontalCenter
+				text: sb.icon
+				color: sb.ink
+				font.pixelSize: Config.fontSize + 5
+			}
+
+			Label {
+				anchors.horizontalCenter: parent.horizontalCenter
+				text: sb.armed ? "Confirm?" : sb.name
+				color: sb.ink
+				font.pixelSize: Config.fontSize - 3
+			}
+		}
+	}
+
 	// Square quick-setting tile.
 	component Toggle: MouseArea {
 		id: tg
@@ -2134,6 +2755,17 @@ PanelWindow {
 		property string text
 		property bool on: false
 		property bool danger: false
+
+		// Has a menu behind it: an arrow in the corner opens it, as does a
+		// right-click anywhere on the tile.
+		property bool hasMore: false
+		signal more()
+
+		TapHandler {
+			acceptedButtons: Qt.RightButton
+			enabled: tg.hasMore
+			onTapped: tg.more()
+		}
 
 		Layout.fillWidth: true
 		Layout.preferredHeight: 62
@@ -2173,6 +2805,32 @@ PanelWindow {
 				opacity: 0.85
 				font.pixelSize: Config.fontSize - 4
 				elide: Text.ElideRight
+			}
+		}
+
+		MouseArea {
+			anchors.top: parent.top
+			anchors.right: parent.right
+			width: 22
+			height: 22
+			visible: tg.hasMore
+			hoverEnabled: true
+			cursorShape: Qt.PointingHandCursor
+			onClicked: tg.more()
+
+			Rectangle {
+				anchors.fill: parent
+				anchors.margins: 3
+				radius: width / 2
+				color: parent.containsMouse ? Qt.alpha(tg.ink, 0.15) : "transparent"
+			}
+
+			Label {
+				anchors.centerIn: parent
+				text: Config.icons.chevronRight
+				color: tg.ink
+				opacity: 0.7
+				font.pixelSize: Config.fontSize - 6
 			}
 		}
 	}

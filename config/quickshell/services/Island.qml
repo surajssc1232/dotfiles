@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Services.UPower
+import Quickshell.Services.Notifications
 import qs
 import qs.services
 
@@ -23,10 +24,10 @@ Singleton {
 	property bool expanded: false
 	property string page: "home"
 
-	readonly property var pages: ["home", "bar", "media", "controls", "timer", "system"]
+	readonly property var pages: ["home", "controls", "timer", "system"]
 
 	function toggle() {
-		if (!root.expanded) root.page = root.player && root.player.isPlaying ? "media" : "home";
+		if (!root.expanded) root.page = "home";
 		root.expanded = !root.expanded;
 	}
 
@@ -95,9 +96,19 @@ Singleton {
 			const at = head ? Notifs.timeOf(head) : 0;
 			if (!head || at <= root.lastNotifAt) return;
 			root.lastNotifAt = at;
+
+			// The island is where notifications show now (the corner toasts
+			// are off while it is on). Critical ones wait to be clicked;
+			// the rest stay as long as their sender asked, within reason.
+			const critical = head.urgency === NotificationUrgency.Critical;
+			const asked = head.expireTimeout > 0 ? head.expireTimeout : 0;
 			root.announce("notification", "", head.summary || head.appName || "Notification",
 				head.summary ? (head.body ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ") : "",
-				3500);
+				critical ? 0 : Math.max(4500, Math.min(asked, 10000)));
+
+			// Off the toast list straight away: nothing else draws it, and
+			// the history keeps it for the notification centre.
+			Notifs.hidePopup(head);
 			// Picture for the flash: the notification's own image, else its
 			// app's icon.
 			let image = head.image ?? "";
@@ -342,16 +353,59 @@ Singleton {
 		command: ["pw-play", "/run/current-system/sw/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"]
 	}
 
+	// ---- airplane mode ----
+	// Not a mode of its own: it is every radio being off, however that came
+	// about, so the tile cannot disagree with the Wi-Fi and Bluetooth ones.
+	readonly property bool airplane: !Network.wifiEnabled && !(Bt.present && Bt.enabled)
+
+	// What it switched off, so leaving brings back those and not a radio that
+	// was already off for some other reason.
+	property bool airWifi: false
+	property bool airBt: false
+
+	function toggleAirplane() {
+		if (root.airplane) {
+			if (root.airWifi || !root.airBt) Network.setWifiEnabled(true);
+			if (root.airBt) Bt.setEnabled(true);
+			root.airWifi = false;
+			root.airBt = false;
+			return;
+		}
+		root.airWifi = Network.wifiEnabled;
+		root.airBt = Bt.present && Bt.enabled;
+		if (root.airWifi) Network.setWifiEnabled(false);
+		if (root.airBt) Bt.setEnabled(false);
+	}
+
 	// ---- keep awake ----
 	// Read by the island, which owns the window an inhibitor has to hang off.
 	property bool caffeine: false
 
+	// Asks the island to open one of the bar's menus: calendar, weather,
+	// power, wifi, bluetooth, mixer, notifications, storage, nix, settings.
+	signal menuRequested(string name)
+
 	// ---- ipc ----
 	// qs ipc call island toggle | open media | timer 300 | stopwatch | pomodoro
+	// The control centre's keybind. Its contents now live on the island's
+	// Controls page, so that is what it opens.
+	IpcHandler {
+		target: "settings"
+
+		function toggle(): void {
+			if (root.expanded && root.page === "controls") root.expanded = false;
+			else root.open("controls");
+		}
+		function open(): void { root.open("controls"); }
+		function close(): void { root.expanded = false; }
+		function isOpen(): bool { return root.expanded && root.page === "controls"; }
+	}
+
 	IpcHandler {
 		target: "island"
 
 		function toggle(): void { root.toggle(); }
+		function menu(name: string): void { root.menuRequested(name); }
 		function open(page: string): void { root.open(page); }
 		function close(): void { root.expanded = false; }
 		function timer(seconds: int): void { root.pomodoro = false; root.timerStart(seconds * 1000); }

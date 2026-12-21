@@ -110,17 +110,20 @@ PanelWindow {
 				property bool animated: false
 
 				opacity: 0
-				scale: 0.85
-				transformOrigin: Item.Right
+				property bool grown: false
+
+				// The island's grow, out of the right edge.
+				transform: Grow {
+					target: card
+					open: card.grown
+					animated: card.animated
+					anchorX: 1
+					anchorY: 0.5
+				}
 
 				Behavior on opacity {
 					enabled: card.animated
-					NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
-				}
-
-				Behavior on scale {
-					enabled: card.animated
-					NumberAnimation { duration: 320; easing.type: Easing.OutBack }
+					NumberAnimation { duration: card.grown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic }
 				}
 
 				Component.onCompleted: {
@@ -129,7 +132,7 @@ PanelWindow {
 					if (card.leaving) {
 						// Rebuilt mid-exit: already on its way out.
 						card.opacity = 0;
-						card.scale = 0.9;
+						card.grown = false;
 						card.animated = true;
 						return;
 					}
@@ -137,7 +140,7 @@ PanelWindow {
 					if (!fresh) {
 						// A rebuild, not an arrival. Snap to where it was.
 						card.opacity = 1;
-						card.scale = 1;
+						card.grown = true;
 						card.animated = true;
 						return;
 					}
@@ -148,13 +151,13 @@ PanelWindow {
 					// move away from rather than being set in the same frame.
 					Qt.callLater(() => {
 						card.opacity = 1;
-						card.scale = 1;
+						card.grown = true;
 					});
 				}
 
 				onLeavingChanged: if (card.leaving) {
 					card.opacity = 0;
-					card.scale = 0.9;
+					card.grown = false;
 				}
 			}
 		}

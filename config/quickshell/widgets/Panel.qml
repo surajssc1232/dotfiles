@@ -1,10 +1,11 @@
 import QtQuick
 import qs
 
-// Themed surface for menu content, opaque to clicks.
+// Themed surface for menu content, opaque to clicks. Drawn like the open
+// dynamic island, so every popup looks like part of it.
 Rectangle {
-	radius: Config.radius
-	color: Config.surface
+	radius: Config.panelRadius
+	color: Config.bg
 	border.width: 1
 	border.color: Config.border
 

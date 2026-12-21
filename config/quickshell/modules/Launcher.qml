@@ -199,6 +199,7 @@ PanelWindow {
 		field.text = Launcher.query;
 		field.forceActiveFocus();
 		intro.restart();
+		grow.play();
 	}
 
 	// Dimmed backdrop; clicking anywhere outside the card closes.
@@ -242,16 +243,19 @@ PanelWindow {
 			NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
 		}
 
+		// The island's grow, played each time it is shown.
+		transform: Grow {
+			id: grow
+			target: card
+			anchorY: 0.5
+		}
+
 		ParallelAnimation {
 			id: intro
 
 			NumberAnimation {
 				target: card; property: "opacity"
-				from: 0; to: 1; duration: 110
-			}
-			NumberAnimation {
-				target: card; property: "scale"
-				from: 0.97; to: 1; duration: 160; easing.type: Easing.OutCubic
+				from: 0; to: 1; duration: Config.growFadeIn
 			}
 			NumberAnimation {
 				target: dim; property: "opacity"

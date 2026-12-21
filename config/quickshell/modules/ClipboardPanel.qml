@@ -73,6 +73,7 @@ PanelWindow {
 	onVisibleChanged: if (root.visible) {
 		field.forceActiveFocus();
 		intro.restart();
+		grow.play();
 	}
 
 	MouseArea {
@@ -95,17 +96,19 @@ PanelWindow {
 		// Pops in on open, the same way the bar's menus do.
 		transformOrigin: Item.Top
 
+		// The island's grow, played each time it is shown.
+		transform: Grow {
+			id: grow
+			target: card
+			anchorY: 0
+		}
+
 		ParallelAnimation {
 			id: intro
 
 			NumberAnimation {
 				target: card; property: "opacity"
-				from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic
-			}
-			NumberAnimation {
-				target: card; property: "scale"
-				from: 0.88; to: 1; duration: 280
-				easing.type: Easing.OutBack; easing.overshoot: 1.3
+				from: 0; to: 1; duration: Config.growFadeIn; easing.type: Easing.OutCubic
 			}
 		}
 

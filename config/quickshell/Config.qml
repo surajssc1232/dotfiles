@@ -104,7 +104,7 @@ Singleton {
 	// ---- bar geometry ----
 	readonly property int barHeight: 34
 	readonly property int barMargin: 6       // gap around the bar; 0 = docked
-	readonly property int radius: 10
+	readonly property int radius: 14         // tiles and cards, as in the island
 
 	// mango's outer gap (gappov/gappoh in ~/.config/mango/config.conf). The
 	// compositor adds this below the bar's exclusive zone on its own, so the
@@ -129,6 +129,19 @@ Singleton {
 	readonly property int themeFade: 220      // ms, theme cross-fade duration
 	readonly property int animFast: 140       // ms, hover and press feedback
 	readonly property int animMed: 240        // ms, panels resizing and panes opening
+
+	// The dynamic island's grow, shared by the island and every popup
+	// (widgets/Grow.qml) so they all move alike.
+	readonly property int growIn: 420
+	readonly property int growOut: 200
+	readonly property real growOvershoot: 1.1
+	readonly property real growFromX: 0.55
+	readonly property real growFromY: 0.2
+	readonly property int growFadeIn: 200
+	readonly property int growFadeOut: 140
+
+	// Corners of a popup's outer surface, matching the open island.
+	readonly property int panelRadius: 24
 
 	// Terminal used for the launcher's "run in terminal" entry, as an argv
 	// prefix: whatever follows is appended as further arguments.

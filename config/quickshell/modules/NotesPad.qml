@@ -42,11 +42,9 @@ PanelWindow {
 
 		anchors.fill: parent
 		opacity: Notes.shown ? 1 : 0
-		scale: Notes.shown ? 1 : 0.96
-		transformOrigin: Item.TopRight
+		transform: Grow { target: card; open: Notes.shown; anchorX: 1; anchorY: 0 }
 
-		Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-		Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
+		Behavior on opacity { NumberAnimation { duration: Notes.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
 
 		ColumnLayout {
 			anchors.fill: parent

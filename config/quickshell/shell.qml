@@ -59,10 +59,15 @@ ShellRoot {
 	}
 
 	// Toast stack, also per monitor.
-	Variants {
-		model: Quickshell.screens
+	// Off while the dynamic island is on: it shows notifications itself.
+	LazyLoader {
+		active: !Config.island
 
-		NotificationPopups {}
+		Variants {
+			model: Quickshell.screens
+
+			NotificationPopups {}
+		}
 	}
 
 	// Capture surface, mapped only while a screenshot is being taken.

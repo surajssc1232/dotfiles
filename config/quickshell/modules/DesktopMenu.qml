@@ -117,9 +117,11 @@ PanelWindow {
 		x: Math.max(8, Math.min(root.width - width - 8, Desktop.menuAt.x))
 		y: Math.max(8, Math.min(root.height - height - 8, Desktop.menuAt.y))
 
-		transformOrigin: Item.TopLeft
-		scale: root.visible ? 1 : 0.92
-		Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+		transform: Grow { id: grow; target: card; anchorX: 0; anchorY: 0 }
+		Connections {
+			target: root
+			function onVisibleChanged() { if (root.visible) grow.play(); }
+		}
 
 		FocusScope {
 			id: keys
