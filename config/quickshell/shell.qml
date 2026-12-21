@@ -2,6 +2,7 @@
 
 import QtQml
 import Quickshell
+import qs
 import qs.modules
 // Qualified: qs.services and qs.modules both define Launcher and Osd, and an
 // unqualified import makes "Launcher {}" below resolve to the singleton.
@@ -47,10 +48,14 @@ ShellRoot {
 	}
 
 	// One bar per connected monitor, created and destroyed as they come and go.
-	Variants {
-		model: Quickshell.screens
+	LazyLoader {
+		active: Config.topBar
 
-		Bar {}
+		Variants {
+			model: Quickshell.screens
+
+			Bar {}
+		}
 	}
 
 	// Toast stack, also per monitor.
@@ -124,6 +129,18 @@ ShellRoot {
 			model: Quickshell.screens
 
 			Switcher {}
+		}
+	}
+
+	// Dynamic island, bottom centre: activity, media, timers and a
+	// small dashboard. Built only while Config.island is on.
+	LazyLoader {
+		active: Config.island
+
+		Variants {
+			model: Quickshell.screens
+
+			DynamicIsland {}
 		}
 	}
 

@@ -39,7 +39,9 @@ Pill {
 				id: menuAnchor
 				menu: entry.modelData.menu
 				anchor.item: entry
-				anchor.rect.y: entry.height + Config.barMargin
+				// Opens up out of the island at the bottom, down out of a top bar.
+				anchor.rect.y: Config.barAtBottom ? -Config.barMargin : entry.height + Config.barMargin
+				anchor.gravity: Config.barAtBottom ? (Edges.Top | Edges.Right) : (Edges.Bottom | Edges.Right)
 			}
 		}
 	}

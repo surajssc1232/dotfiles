@@ -147,6 +147,27 @@ Singleton {
 	// needs to change.
 	readonly property bool switcher: false
 
+	// The dynamic island at the bottom centre (modules/DynamicIsland.qml).
+	// While it is on it also takes over the volume/brightness OSD, which
+	// would otherwise pop up in the same spot.
+	readonly property bool island: true
+
+	// The old full-width bar along the top. Off: the island at the bottom
+	// carries everything it had (workspaces, clock, tray, pills and their
+	// menus), with a scroll on the island moving between its widgets.
+	readonly property bool topBar: false
+
+	// Collapsed height of the island while it stands in for the bar.
+	readonly property int islandHeight: 42
+
+	// True when bar menus should open upward, out of the island.
+	readonly property bool barAtBottom: island && !topBar
+
+	// What overlays leave free at the top and bottom edges, so they clear
+	// whichever bar is showing.
+	readonly property int topInset: topBar ? barMargin * 2 + barHeight : barMargin
+	readonly property int bottomInset: barAtBottom ? islandHeight + barMargin * 2 : barMargin
+
 	// Clipboard history. Everything copied as text is kept in the shell's own
 	// state directory, so turning this off is also how you stop it reaching
 	// disk at all — the watcher itself does not run.

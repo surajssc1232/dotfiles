@@ -64,7 +64,7 @@ PanelWindow {
 
 		anchors.horizontalCenter: parent.horizontalCenter
 		anchors.top: parent.top
-		anchors.topMargin: Config.barMargin * 2 + Config.barHeight
+		anchors.topMargin: Config.topInset
 
 		implicitWidth: 340
 		implicitHeight: body.implicitHeight + Config.padding * 2

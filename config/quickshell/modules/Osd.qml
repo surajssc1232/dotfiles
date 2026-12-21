@@ -14,7 +14,8 @@ PanelWindow {
 	required property var modelData
 	screen: modelData
 
-	visible: Osd.shown
+	// The dynamic island shows these itself when it is on.
+	visible: Osd.shown && !Config.island
 
 	readonly property var sinkAudio: Audio.sink?.audio ?? null
 	readonly property var sourceAudio: Audio.source?.audio ?? null

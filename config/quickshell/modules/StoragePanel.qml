@@ -102,12 +102,12 @@ PanelWindow {
 
 		x: Math.round(Math.max(Config.barMargin,
 			Math.min(pillCentre - width / 2, root.width - width - Config.barMargin)))
-		y: Config.barMargin * 2 + Config.barHeight
+		y: Config.barAtBottom ? root.height - Config.bottomInset - height : Config.topInset
 		width: root.cardWidth
 		height: col.implicitHeight + Config.inset * 2
 
 		// Pops in on open, the same way the bar's menus do.
-		transformOrigin: Item.Top
+		transformOrigin: Config.barAtBottom ? Item.Bottom : Item.Top
 
 		ParallelAnimation {
 			id: intro

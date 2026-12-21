@@ -26,6 +26,14 @@ PanelWindow {
 
 	default property alias content: container.data
 
+	// The window the anchor sits in. One that is not a full-width top bar
+	// says where it is on screen (originX/originY) and whether menus should
+	// open upward out of it (opensUp); the bar says nothing and gets the
+	// old placement.
+	readonly property var host: anchorItem?.QsWindow?.window ?? null
+	readonly property real originX: host?.originX ?? Config.barMargin
+	readonly property bool upward: host?.opensUp ?? false
+
 	// Kept mapped until the closing animation has played out.
 	visible: open || container.opacity > 0
 	screen: anchorItem?.QsWindow?.window?.screen ?? null
@@ -68,8 +76,10 @@ PanelWindow {
 		width: root.contentWidth
 		height: root.contentHeight
 
-		// Just below the floating bar.
-		y: Config.barMargin * 2 + Config.barHeight
+		// Just below the floating bar, or — out of the island at the bottom —
+		// just above the item that opened it, growing upward.
+		y: root.upward ? anchoredBottom - height : Config.barMargin * 2 + Config.barHeight
+		property int anchoredBottom: root.height
 
 		// Centred under the anchor, then pulled back inside the screen if a
 		// wide menu near an edge would otherwise hang off it. Computed once per
@@ -84,7 +94,9 @@ PanelWindow {
 				return;
 			}
 			const p = root.anchorItem.mapToItem(null, 0, 0);
-			const centred = Config.barMargin + p.x + (root.anchorItem.width - width) / 2;
+			const centred = root.originX + p.x + (root.anchorItem.width - width) / 2;
+			if (root.upward)
+				anchoredBottom = Math.round(root.host.originY + p.y - Config.barMargin - 4);
 			anchoredX = Math.round(Math.max(Config.barMargin,
 				Math.min(centred, root.width - width - Config.barMargin)));
 		}
@@ -93,7 +105,7 @@ PanelWindow {
 
 		// Pops out of the bar: grows from its top edge with a slight
 		// overshoot, and shrinks back into it, quicker, on the way out.
-		transformOrigin: Item.Top
+		transformOrigin: root.upward ? Item.Bottom : Item.Top
 		opacity: root.open ? 1 : 0
 		scale: root.open ? 1 : 0.94
 		enabled: root.open

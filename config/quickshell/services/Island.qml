@@ -358,6 +358,8 @@ Singleton {
 		function pause(): void { root.timerToggle(); }
 		function reset(): void { root.timerReset(); }
 		function stopwatch(): void { root.swToggle(); }
+		function lap(): void { root.swLap(); }
+		function stopwatchReset(): void { root.swReset(); }
 		function pomodoro(): void { root.pomodoroStart(); }
 		function caffeine(): void { root.caffeine = !root.caffeine; }
 	}

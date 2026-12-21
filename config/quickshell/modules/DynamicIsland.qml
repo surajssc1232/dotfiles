@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Widgets
 import qs
 import qs.services
 import qs.widgets
@@ -324,21 +325,6 @@ PanelWindow {
 					playing: Island.player?.isPlaying ?? false
 				}
 			}
-
-			// A hairline of progress along the bottom.
-			Rectangle {
-				anchors.bottom: parent.bottom
-				anchors.left: parent.left
-				anchors.leftMargin: 20
-				anchors.bottomMargin: 3
-				height: 2
-				radius: 1
-				color: Config.accent
-				opacity: 0.8
-				readonly property real span: parent.width - 40
-				width: Island.player?.lengthSupported && Island.player.length > 0
-					? span * Math.min(1, Island.player.position / Island.player.length) : 0
-			}
 		}
 
 		// ---------- osd ----------
@@ -394,7 +380,7 @@ PanelWindow {
 						: osdFace.muted ? "mute" : Math.round(osdFace.fraction * 100) + "%"
 					color: Config.fgDim
 					font.pixelSize: Config.fontSize - 1
-					font.features: { "tnum": 1 }
+					font.features: ({ "tnum": 1 })
 				}
 			}
 		}
@@ -503,7 +489,7 @@ PanelWindow {
 				Label {
 					text: Recorder.finishing ? "Saving…" : "REC  " + Recorder.clock()
 					font.bold: true
-					font.features: { "tnum": 1 }
+					font.features: ({ "tnum": 1 })
 				}
 
 				Label {
@@ -539,7 +525,7 @@ PanelWindow {
 				Label {
 					text: Island.format(Island.timerRemaining)
 					font.bold: true
-					font.features: { "tnum": 1 }
+					font.features: ({ "tnum": 1 })
 					opacity: Island.timerRunning ? 1 : 0.55
 				}
 			}
@@ -561,7 +547,7 @@ PanelWindow {
 				Label {
 					text: Island.formatPrecise(Island.swElapsed)
 					font.bold: true
-					font.features: { "tnum": 1 }
+					font.features: ({ "tnum": 1 })
 				}
 			}
 		}
@@ -734,7 +720,7 @@ PanelWindow {
 						text: Qt.formatTime(clock.date, "hh:mm")
 						font.pixelSize: 44
 						font.bold: true
-						font.features: { "tnum": 1 }
+						font.features: ({ "tnum": 1 })
 					}
 
 					Label {
@@ -747,8 +733,6 @@ PanelWindow {
 					Layout.preferredWidth: 190
 					Layout.preferredHeight: 78
 					visible: Weather.valid
-
-					onClicked: Island.expanded = false
 
 					RowLayout {
 						anchors.fill: parent
@@ -833,6 +817,7 @@ PanelWindow {
 			Card {
 				Layout.fillWidth: true
 				Layout.preferredHeight: 52
+				clickable: true
 				onClicked: {
 					Island.expanded = false;
 					Notifs.centerToggled();
@@ -1004,7 +989,7 @@ PanelWindow {
 						text: Island.format((p?.position ?? 0) * 1000)
 						color: Config.fgDim
 						font.pixelSize: Config.fontSize - 3
-						font.features: { "tnum": 1 }
+						font.features: ({ "tnum": 1 })
 					}
 
 					Item { Layout.fillWidth: true }
@@ -1013,7 +998,7 @@ PanelWindow {
 						text: "-" + Island.format(((p?.length ?? 0) - (p?.position ?? 0)) * 1000)
 						color: Config.fgDim
 						font.pixelSize: Config.fontSize - 3
-						font.features: { "tnum": 1 }
+						font.features: ({ "tnum": 1 })
 					}
 				}
 			}
@@ -1231,7 +1216,7 @@ PanelWindow {
 							text: Island.format(Island.timerRemaining)
 							font.pixelSize: Island.timerRemaining >= 3600000 ? 18 : 24
 							font.bold: true
-							font.features: { "tnum": 1 }
+							font.features: ({ "tnum": 1 })
 						}
 
 						// Scrolling the dial adds or removes a minute.
@@ -1288,7 +1273,7 @@ PanelWindow {
 						}
 
 						Round {
-							icon: ""   // tomato-ish: nf-pom
+							icon: "\uf06d"   // fire: focus rounds
 							size: 34
 							active: Island.pomodoro
 							onClicked: Island.pomodoro ? Island.timerReset() : Island.pomodoroStart()
@@ -1318,7 +1303,7 @@ PanelWindow {
 						text: Island.formatPrecise(Island.swElapsed)
 						font.pixelSize: 26
 						font.bold: true
-						font.features: { "tnum": 1 }
+						font.features: ({ "tnum": 1 })
 					}
 
 					RowLayout {
@@ -1370,7 +1355,7 @@ PanelWindow {
 							Label {
 								text: Island.formatPrecise(modelData)
 								font.pixelSize: Config.fontSize - 3
-								font.features: { "tnum": 1 }
+								font.features: ({ "tnum": 1 })
 							}
 						}
 					}
@@ -1483,23 +1468,15 @@ PanelWindow {
 
 		anchors.fill: parent
 		visible: opacity > 0.01
-		opacity: 0
+		opacity: on ? 1 : 0
 		scale: on ? 1 : 0.92
 
-		states: State {
-			when: on
-			PropertyChanges { opacity: 1 }
-		}
-
-		transitions: [
-			Transition {
-				to: "*"
-				SequentialAnimation {
-					PauseAnimation { duration: on ? fadeDelay : 0 }
-					NumberAnimation { property: "opacity"; duration: on ? 220 : 120; easing.type: Easing.OutCubic }
-				}
+		Behavior on opacity {
+			SequentialAnimation {
+				PauseAnimation { duration: on ? fadeDelay : 0 }
+				NumberAnimation { duration: on ? 220 : 110; easing.type: Easing.OutCubic }
 			}
-		]
+		}
 
 		Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
 	}
@@ -1513,12 +1490,11 @@ PanelWindow {
 
 	// Album art, or a note on a tinted disc. Spins slowly like a record when
 	// asked to.
-	component Cover: Rectangle {
+	component Cover: ClippingRectangle {
 		id: cover
 		property bool spin: false
 
 		color: Config.surfaceGroup
-		clip: true
 
 		Label {
 			anchors.centerIn: parent
@@ -1536,8 +1512,6 @@ PanelWindow {
 			asynchronous: true
 			sourceSize: Qt.size(240, 240)
 			visible: status === Image.Ready
-			// Rounded by the rectangle's clip only for square corners; for a
-			// round cover, a layer-free trick: scale down inside a circle.
 		}
 
 		RotationAnimation on rotation {
@@ -1565,7 +1539,7 @@ PanelWindow {
 				required property int index
 				width: (bars.width - (bars.count - 1) * bars.spacing) / bars.count
 				height: bars.height * level
-				anchors.bottom: parent?.bottom
+				y: bars.height - height
 				radius: width / 2
 				color: Config.accent
 
@@ -1736,7 +1710,7 @@ PanelWindow {
 			text: sr.readout
 			color: Config.fgDim
 			font.pixelSize: Config.fontSize - 2
-			font.features: { "tnum": 1 }
+			font.features: ({ "tnum": 1 })
 		}
 	}
 
@@ -1836,7 +1810,7 @@ PanelWindow {
 			Label { text: g.icon; color: g.tint; font.pixelSize: Config.fontSize - 2 }
 			Label { text: g.name; color: Config.fgDim; font.pixelSize: Config.fontSize - 2 }
 			Item { Layout.fillWidth: true }
-			Label { text: g.readout; font.bold: true; font.pixelSize: Config.fontSize - 1; font.features: { "tnum": 1 } }
+			Label { text: g.readout; font.bold: true; font.pixelSize: Config.fontSize - 1; font.features: ({ "tnum": 1 }) }
 		}
 	}
 
@@ -1844,18 +1818,18 @@ PanelWindow {
 	component Card: Rectangle {
 		id: card
 		signal clicked()
+		property bool clickable: false
 		default property alias content: inner.data
 
 		radius: 14
-		color: tap.containsMouse && tap.enabled ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
+		color: tap.containsMouse && card.clickable ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
 		Behavior on color { ColorAnimation { duration: Config.animFast } }
 
 		MouseArea {
 			id: tap
 			anchors.fill: parent
-			hoverEnabled: true
-			// Clickable only if someone listens; otherwise it just shades.
-			cursorShape: Qt.PointingHandCursor
+			hoverEnabled: card.clickable
+			cursorShape: card.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
 			onClicked: card.clicked()
 		}
 

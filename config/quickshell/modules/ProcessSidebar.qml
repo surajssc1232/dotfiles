@@ -54,8 +54,8 @@ PanelWindow {
 	}
 
 	margins {
-		top: Config.barMargin * 2 + Config.barHeight + Config.barMargin
-		bottom: Config.barMargin
+		top: Config.topInset + Config.barMargin
+		bottom: Config.bottomInset
 	}
 
 	implicitWidth: panelWidth + Config.barMargin + 40

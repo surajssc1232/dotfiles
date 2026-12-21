@@ -189,7 +189,7 @@ PanelWindow {
 	Rectangle {
 		anchors.horizontalCenter: parent.horizontalCenter
 		anchors.top: parent.top
-		anchors.topMargin: Config.barMargin * 2 + Config.barHeight
+		anchors.topMargin: Config.topInset
 
 		width: hint.implicitWidth + 24
 		height: hint.implicitHeight + 14

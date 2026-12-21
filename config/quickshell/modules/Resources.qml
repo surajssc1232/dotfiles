@@ -22,7 +22,7 @@ Pill {
 			const screen = root.QsWindow.window?.screen;
 			if (!Storage.shown || !screen) return;
 			const p = root.mapToItem(null, 0, 0);
-			Storage.setPillCentre(screen.name, Config.barMargin + p.x + root.width / 2);
+			Storage.setPillCentre(screen.name, (root.QsWindow.window?.originX ?? Config.barMargin) + p.x + root.width / 2);
 		}
 	}
 

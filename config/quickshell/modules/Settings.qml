@@ -375,7 +375,7 @@ Pill {
 		// the same margin below as the bar keeps above.
 		readonly property int wanted: body.implicitHeight + Config.inset * 2
 		readonly property int room: (layer.screen?.height ?? 1080)
-			- Config.barHeight - Config.barMargin * 3
+			- Config.topInset - Config.bottomInset - Config.barMargin
 		readonly property bool capped: wanted > room
 
 		anchorItem: root

@@ -100,7 +100,7 @@ PanelWindow {
 		id: icons
 
 		anchors.fill: parent
-		anchors.topMargin: Config.barMargin * 2 + Config.barHeight + 8
+		anchors.topMargin: Config.topInset + 8
 		anchors.leftMargin: 12
 		anchors.rightMargin: 12
 		anchors.bottomMargin: 12
