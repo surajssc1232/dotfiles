@@ -132,7 +132,7 @@ Singleton {
 
 	// The dynamic island's grow, shared by the island and every popup
 	// (widgets/Grow.qml) so they all move alike.
-	readonly property int growIn: 420
+	readonly property int growIn: 340
 	readonly property int growOut: 200
 	readonly property real growOvershoot: 1.1
 	readonly property real growFromX: 0.55

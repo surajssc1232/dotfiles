@@ -353,6 +353,33 @@ Singleton {
 		command: ["pw-play", "/run/current-system/sw/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"]
 	}
 
+	// ---- NixOS rebuilds ----
+	// How a rebuild ended. A failure stays until it is clicked (which opens
+	// the log); a success says which generation is now running.
+	Connections {
+		target: Rebuild
+
+		function onFinished(ok, generation, took, error) {
+			if (ok) {
+				root.announce("rebuilt", Config.distroIcon,
+					Rebuild.action === "switch" || Rebuild.action === "test"
+						? "Switched to generation " + generation : "Built generation " + generation,
+					"nixos-rebuild " + Rebuild.action + " \u00b7 " + Rebuild.span(took), 6000);
+			} else {
+				root.announce("rebuild", Config.icons.close, "Rebuild failed",
+					(error || "see the log") + "  \u00b7 click for the log", 0);
+			}
+			NixStatus.refresh();
+		}
+
+		// A bare nixos-rebuild: no detail on how it went, only that it ended.
+		function onUntrackedChanged() {
+			if (Rebuild.untracked || Rebuild.running) return;
+			NixStatus.refresh();
+			root.announce("rebuilt", Config.distroIcon, "nixos-rebuild finished", "", 4000);
+		}
+	}
+
 	// ---- airplane mode ----
 	// Not a mode of its own: it is every radio being off, however that came
 	// about, so the tile cannot disagree with the Wi-Fi and Bluetooth ones.

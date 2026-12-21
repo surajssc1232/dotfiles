@@ -25,7 +25,14 @@ Item {
 	property real fromHeight: Math.min(m.height, Config.islandHeight)
 
 	// True while anything of it is still on screen, closing included.
-	readonly property bool showing: m.open || shell.opacity > 0
+	readonly property bool showing: m.open || folding.running
+
+	// Runs for as long as the fold back into the pill takes.
+	Timer {
+		id: folding
+		interval: Config.growIn
+	}
+	onOpenChanged: if (!m.open) folding.restart()
 
 	default property alias content: inner.data
 
@@ -39,13 +46,12 @@ Item {
 		radius: Math.min(Config.panelRadius, height / 2)
 		color: Config.bg
 
-		visible: opacity > 0
-		opacity: m.open ? 1 : 0
+		// Solid from the first frame, like the island itself: it is the size
+		// that changes, not the opacity. Gone once it has folded away.
+		visible: m.showing
 
 		Behavior on width { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
 		Behavior on height { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
-		// Quick to appear, and still there while it folds back on closing.
-		Behavior on opacity { NumberAnimation { duration: m.open ? 120 : Config.growIn; easing.type: m.open ? Easing.OutCubic : Easing.InCubic } }
 
 		// The content, held still in full-size coordinates while the card
 		// grows around it.

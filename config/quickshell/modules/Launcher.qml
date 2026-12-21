@@ -175,7 +175,16 @@ PanelWindow {
 		}
 	}
 
-	visible: Launcher.open
+	// Kept up until the card has folded away again.
+	visible: Launcher.open || morph.showing
+
+	// Opens a tick after the surface maps, so the morph has a closed state to
+	// grow from; closes as soon as the launcher is asked to.
+	property bool morphOpen: false
+	Connections {
+		target: Launcher
+		function onOpenChanged() { if (!Launcher.open) root.morphOpen = false; }
+	}
 
 	anchors {
 		top: true
@@ -186,9 +195,13 @@ PanelWindow {
 
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
-	focusable: true
+	// Hands the keyboard and pointer back the moment it is closed, so the
+	// next keypress or click is not lost while the card folds away.
+	focusable: Launcher.open
+	mask: Launcher.open ? null : emptyRegion
+	Region { id: emptyRegion }
 	WlrLayershell.layer: WlrLayer.Overlay
-	WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+	WlrLayershell.keyboardFocus: Launcher.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 	// Named so a compositor can single this surface out for an animation or a
 	// rule, the way one would have matched fuzzel's.
 	WlrLayershell.namespace: "quickshell-launcher"
@@ -199,8 +212,7 @@ PanelWindow {
 		if (!root.visible) return;
 		field.text = Launcher.query;
 		field.forceActiveFocus();
-		intro.restart();
-		grow.play();
+		Qt.callLater(() => root.morphOpen = Launcher.open);
 	}
 
 	// Dimmed backdrop; clicking anywhere outside the card closes.
@@ -216,11 +228,12 @@ PanelWindow {
 
 			anchors.fill: parent
 			color: "#000000"
-			opacity: 0.35
+			opacity: root.morphOpen ? 0.35 : 0
+			Behavior on opacity { NumberAnimation { duration: root.morphOpen ? Config.growFadeIn : Config.growIn; easing.type: Easing.OutCubic } }
 		}
 	}
 
-	Panel {
+	Item {
 		id: card
 
 		anchors.horizontalCenter: parent.horizontalCenter
@@ -235,42 +248,29 @@ PanelWindow {
 		implicitHeight: Config.padding * 2 + root.headerHeight + root.ruleHeight
 			+ root.listHeight + 4 + root.infoHeight + root.footerHeight
 
-		transformOrigin: Item.Center
 
 		// The card grows and shrinks with the result count as you type, which
 		// is most of what makes it feel like it is answering rather than
 		// redrawing.
 		Behavior on implicitHeight {
-			NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
 		}
 
-		// The island's grow, played each time it is shown.
-		layer.enabled: !grow.settled
-		layer.effect: MultiEffect {
-			maskEnabled: true
-			maskSource: grow
-			maskThresholdMin: 0.5
-			maskSpreadAtMin: 1
-		}
+		width: implicitWidth
+		height: implicitHeight
 
-		// The island's morph: the card is cut to a pill that grows into it.
-		MorphMask {
-			id: grow
-			anchorY: 0.5
-		}
+		// The island's morph: a pill at the top edge grows down into the
+		// card, the content fades and settles in, and it all folds back up
+		// into the pill on close.
+		Morph {
+			id: morph
+			anchors.fill: parent
+			open: root.morphOpen
+			anchorY: 0
 
-		ParallelAnimation {
-			id: intro
-
-			NumberAnimation {
-				target: card; property: "opacity"
-				from: 0; to: 1; duration: Config.growFadeIn
-			}
-			NumberAnimation {
-				target: dim; property: "opacity"
-				from: 0; to: 0.35; duration: 140
-			}
-		}
+			Panel {
+				id: cardPanel
+				anchors.fill: parent
 
 		ColumnLayout {
 			anchors.fill: parent
@@ -1110,6 +1110,8 @@ PanelWindow {
 					font.pixelSize: Config.fontSize - 3
 					elide: Text.ElideRight
 				}
+			}
+		}
 			}
 		}
 	}

@@ -145,6 +145,7 @@
       unrar
       fd
       wf-recorder
+      cava # audio visualizer around the island's album cover
       libva-utils
       pciutils
       mpv

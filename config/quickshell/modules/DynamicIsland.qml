@@ -48,6 +48,7 @@ PanelWindow {
 		: Osd.shown ? "osd"
 		: Island.flash ? "flash"
 		: Recorder.recording ? "recording"
+		: Rebuild.active ? "rebuild"
 		: Island.timerActive ? "timer"
 		: Island.swRunning ? "stopwatch"
 		: "idle"
@@ -56,9 +57,10 @@ PanelWindow {
 	// clock never does.
 	readonly property string secondary: {
 		if (root.mode === "expanded") return "";
-		const order = ["recording", "timer", "stopwatch"];
+		const order = ["recording", "rebuild", "timer", "stopwatch"];
 		const live = {
 			recording: Recorder.recording,
+			rebuild: Rebuild.active,
 			timer: Island.timerActive,
 			stopwatch: Island.swRunning,
 		};
@@ -90,6 +92,7 @@ PanelWindow {
 		case "flash": return root.isNotification
 			? Qt.size(420, root.flashActions.length ? 96 : 56) : Qt.size(320, 46);
 		case "recording": return Qt.size(210, 36);
+		case "rebuild": return Qt.size(350, 46);
 		case "timer": return Qt.size(230, 36);
 		case "stopwatch": return Qt.size(200, 36);
 		default: return Qt.size(idleRow.implicitWidth + 36, 34);
@@ -123,7 +126,7 @@ PanelWindow {
 	readonly property bool hovering: hover.hovered || mediaHover.hovered || bubbleHover.hovered || edgeHover.hovered
 	readonly property bool needed: !Config.islandAutoHide || root.hovering || root.openPopups > 0
 		|| root.mode === "expanded" || root.mode === "media" || root.mode === "osd"
-		|| root.mode === "flash" || root.mode === "recording"
+		|| root.mode === "flash" || root.mode === "recording" || root.mode === "rebuild"
 	property bool tucked: false
 
 	onNeededChanged: {
@@ -540,6 +543,15 @@ PanelWindow {
 		}
 	}
 
+	// Lyrics are fetched and followed while something plays, so the player
+	// card has them ready when it opens.
+	Binding {
+		target: Lyrics
+		property: "wanted"
+		value: true
+		when: Config.lyrics && (Island.player?.isPlaying ?? false)
+	}
+
 	// Keep-awake, held by the first screen's island only.
 	IdleInhibitor {
 		window: root
@@ -691,10 +703,14 @@ PanelWindow {
 				switch (root.mode) {
 				case "media":
 					return;
+				case "rebuild":
+					Rebuild.openLog();
+					return;
 				case "recording":
 					Recorder.stop();
 					return;
 				case "flash":
+					if (Island.flash.kind === "rebuild") Rebuild.openLog();
 					if (Island.flash.kind === "notification") {
 						const n = Island.flash.notification;
 						const def = (n?.actions ?? []).find(a => a.identifier === "default");
@@ -946,6 +962,53 @@ PanelWindow {
 					}
 				}
 
+				// The lyrics widget's lyrics, small: the line being sung, and
+				// the next one fainter under it.
+				Column {
+					id: lyricStrip
+					Layout.fillWidth: true
+					spacing: 3
+					visible: Config.lyrics && Lyrics.lines.length > 0
+
+					readonly property bool timed: Lyrics.following
+					readonly property string now: Lyrics.lines[Lyrics.index]?.text ?? ""
+					readonly property string next: lyricStrip.timed ? (Lyrics.lines[Lyrics.index + 1]?.text ?? "") : ""
+
+					Label {
+						id: lyricNow
+						width: parent.width
+						text: lyricStrip.now || "\u266a"
+						color: Config.accent
+						font.pixelSize: Config.fontSize
+						font.bold: true
+						// Wraps rather than cutting off; a very long line still
+						// stops at three.
+						wrapMode: Text.WordWrap
+						maximumLineCount: 3
+						elide: Text.ElideRight
+
+						// A new line arrives the island's way: fades and settles.
+						onTextChanged: lyricIn.restart()
+						ParallelAnimation {
+							id: lyricIn
+							NumberAnimation { target: lyricNow; property: "opacity"; from: 0; to: 1; duration: Config.growFadeIn; easing.type: Easing.OutCubic }
+							NumberAnimation { target: lyricNow; property: "scale"; from: 0.92; to: 1; duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
+						}
+						transformOrigin: Item.Left
+					}
+
+					Label {
+						width: parent.width
+						visible: text !== ""
+						text: lyricStrip.next
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 1
+						wrapMode: Text.WordWrap
+						maximumLineCount: 2
+						elide: Text.ElideRight
+					}
+				}
+
 				ColumnLayout {
 					Layout.fillWidth: true
 					spacing: 1
@@ -1064,6 +1127,8 @@ PanelWindow {
 							switch (Island.flash?.kind) {
 							case "timer": return Config.accent;
 							case "charging": return Config.green;
+							case "rebuilt": return Config.green;
+							case "rebuild": return Config.red;
 							case "battery": return Config.yellow;
 							case "bluetooth": return Config.blue;
 							default: return Config.accent;
@@ -1161,6 +1226,111 @@ PanelWindow {
 					text: Config.icons.stop
 					color: Config.fgDim
 					font.pixelSize: Config.fontSize - 3
+				}
+			}
+		}
+
+		// ---------- NixOS rebuild ----------
+		// A live activity: a progress ring with the NixOS logo turning
+		// inside it, the phase and counts, what is being built right now,
+		// and how far along it is. Click for the full log.
+		Face {
+			on: root.mode === "rebuild"
+
+			RowLayout {
+				anchors.fill: parent
+				anchors.leftMargin: 8
+				anchors.rightMargin: 16
+				spacing: 10
+
+				Item {
+					Layout.preferredWidth: 32
+					Layout.preferredHeight: 32
+
+					Ring {
+						id: rebuildRing
+						anchors.fill: parent
+						readonly property bool unknown: Rebuild.progress < 0
+						// Unknown, it is a turning arc; known, it fills.
+						value: unknown ? 0.28 : Rebuild.progress
+						tint: Rebuild.phase === "Activating" || Rebuild.phase === "Bootloader" ? Config.green : Config.blue
+						thickness: 3
+
+						RotationAnimation on rotation {
+							running: rebuildRing.unknown && root.mode === "rebuild"
+							from: 0
+							to: 360
+							duration: 1100
+							loops: Animation.Infinite
+						}
+						onUnknownChanged: if (!unknown) rotation = 0
+
+						Behavior on value {
+							enabled: !rebuildRing.unknown
+							NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
+						}
+					}
+
+					Label {
+						anchors.centerIn: parent
+						text: Config.distroIcon
+						color: Config.blue
+						font.pixelSize: Config.fontSize
+
+						RotationAnimation on rotation {
+							running: root.mode === "rebuild"
+							from: 0
+							to: 360
+							duration: 6000
+							loops: Animation.Infinite
+						}
+					}
+				}
+
+				ColumnLayout {
+					Layout.fillWidth: true
+					Layout.minimumWidth: 0
+					spacing: 0
+
+					Label {
+						Layout.fillWidth: true
+						text: Rebuild.headline
+						font.bold: true
+						font.pixelSize: Config.fontSize - 1
+						font.features: ({ "tnum": 1 })
+						elide: Text.ElideRight
+					}
+
+					Label {
+						Layout.fillWidth: true
+						text: Rebuild.current
+							|| (Rebuild.running ? "nixos-rebuild " + Rebuild.action : "nixos-rebuild in a terminal")
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 4
+						elide: Text.ElideMiddle
+					}
+				}
+
+				ColumnLayout {
+					spacing: 0
+
+					Label {
+						Layout.alignment: Qt.AlignRight
+						text: Rebuild.progress >= 0 ? Math.round(Rebuild.progress * 100) + "%" : Rebuild.span(Rebuild.elapsed)
+						font.bold: true
+						font.pixelSize: Config.fontSize - 1
+						font.features: ({ "tnum": 1 })
+					}
+
+					Label {
+						Layout.alignment: Qt.AlignRight
+						text: Rebuild.remaining > 0 ? "~" + Rebuild.span(Rebuild.remaining) + " left"
+							: Rebuild.progress >= 0 ? Rebuild.span(Rebuild.elapsed) : ""
+						visible: text !== ""
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 4
+						font.features: ({ "tnum": 1 })
+					}
 				}
 			}
 		}
@@ -1304,8 +1474,10 @@ PanelWindow {
 		anchors.top: island.top
 		anchors.left: island.right
 		anchors.leftMargin: 8
-		width: island.height
-		height: island.height
+		// Its own fixed size: following the island's height made it balloon
+		// when the island opened into the player or a notification.
+		width: 36
+		height: 36
 		radius: height / 2
 		color: Config.bg
 		border.width: 1
@@ -1314,8 +1486,8 @@ PanelWindow {
 		visible: opacity > 0
 		opacity: shown && !root.hidden ? 1 : 0
 		scale: shown ? 1 : 0.4
-		Behavior on opacity { NumberAnimation { duration: 220 } }
-		Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
+		Behavior on opacity { NumberAnimation { duration: bubble.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
 
 		Ring {
 			anchors.centerIn: parent
@@ -1325,6 +1497,24 @@ PanelWindow {
 			value: Island.timerProgress
 			tint: Island.pomodoro && Island.pomodoroBreak ? Config.green : Config.accent
 			thickness: 2.5
+		}
+
+		Ring {
+			anchors.centerIn: parent
+			width: parent.width - 10
+			height: width
+			visible: bubble.kind === "rebuild"
+			value: Rebuild.progress < 0 ? 0 : Rebuild.progress
+			tint: Config.blue
+			thickness: 2.5
+		}
+
+		Label {
+			anchors.centerIn: parent
+			visible: bubble.kind === "rebuild"
+			text: Config.distroIcon
+			color: Config.blue
+			font.pixelSize: Config.fontSize - 3
 		}
 
 		Rectangle {
@@ -1352,6 +1542,7 @@ PanelWindow {
 			cursorShape: Qt.PointingHandCursor
 			onClicked: {
 				if (bubble.kind === "recording") Recorder.stop();
+				else if (bubble.kind === "rebuild") Rebuild.openLog();
 				else Island.open("timer");
 			}
 		}
@@ -1362,6 +1553,53 @@ PanelWindow {
 	// Media: a spinning cover on the left while something plays, and the
 	// player itself while the pointer is over it
 	// ================================================================
+	// The visualizer: bars around the cover that move with the music,
+	// mirrored left and right, low notes at the top. Behind the cover.
+	Canvas {
+		id: ring
+
+		readonly property real inner: mediaBubble.width / 2 + 2
+		readonly property real reach: 10
+
+		width: (inner + reach) * 2 + 4
+		height: width
+		x: mediaBubble.x + mediaBubble.width / 2 - width / 2
+		y: mediaBubble.y + mediaBubble.height / 2 - height / 2
+		scale: mediaBubble.scale
+		opacity: mediaBubble.opacity
+		visible: mediaBubble.visible && Visualizer.levels.length > 0
+
+		Connections {
+			target: Visualizer
+			function onLevelsChanged() { ring.requestPaint(); }
+		}
+
+		onPaint: {
+			const ctx = getContext("2d");
+			ctx.reset();
+			const l = Visualizer.levels;
+			const n = l.length;
+			if (!n) return;
+			const cx = width / 2, cy = height / 2;
+			const total = n * 2;
+			ctx.lineCap = "round";
+			ctx.lineWidth = 2.4;
+			for (let i = 0; i < total; i++) {
+				// Band i on the right half, mirrored on the left.
+				const band = i < n ? i : total - 1 - i;
+				const v = Math.min(1, l[band]);
+				const a = -Math.PI / 2 + (i + 0.5) / total * Math.PI * 2;
+				const r0 = ring.inner;
+				const r1 = r0 + 1.5 + v * ring.reach;
+				ctx.strokeStyle = Qt.alpha(Config.accent, 0.35 + v * 0.65);
+				ctx.beginPath();
+				ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+				ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+				ctx.stroke();
+			}
+		}
+	}
+
 	Rectangle {
 		id: mediaBubble
 
@@ -1378,7 +1616,7 @@ PanelWindow {
 		x: root.tucked ? (parent.width - width) / 2
 			: mediaBubble.moving ? parent.width / 2 + island.anchors.horizontalCenterOffset - root.target.width / 2 - width - 8
 			: island.x - width - 8
-		y: Config.barMargin
+		y: root.tucked ? 12 : Config.barMargin
 		property bool moving: false
 		Behavior on x {
 			enabled: mediaBubble.moving
@@ -1410,7 +1648,7 @@ PanelWindow {
 		visible: opacity > 0
 		opacity: shown && !root.hidden ? 1 : 0
 		scale: shown ? 1 : 0.4
-		Behavior on opacity { NumberAnimation { duration: shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+		Behavior on opacity { NumberAnimation { duration: mediaBubble.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
 		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
 		Behavior on border.color { ColorAnimation { duration: Config.animFast } }
 
@@ -1420,6 +1658,8 @@ PanelWindow {
 			height: width
 			radius: width / 2
 			spin: Island.player?.isPlaying ?? false
+			// Thumps with the bass.
+			scale: 1 + Visualizer.bass * 0.08
 		}
 
 		HoverHandler { id: mediaHover }
@@ -2348,7 +2588,12 @@ PanelWindow {
 				id: bar
 				required property int index
 				width: (bars.width - (bars.count - 1) * bars.spacing) / bars.count
-				height: bars.height * level
+				// The real music while the visualizer is running, a gentle
+				// made-up bounce otherwise.
+				readonly property var live: Visualizer.levels
+				height: bars.height * (bars.playing && live.length
+					? Math.max(0.15, Math.min(1, live[Math.floor(bar.index * live.length / bars.count)]))
+					: level)
 				y: bars.height - height
 				radius: width / 2
 				color: Config.accent

@@ -129,10 +129,8 @@ PanelWindow {
 		ParallelAnimation {
 			id: intro
 
-			NumberAnimation {
-				target: card; property: "opacity"
-				from: 0; to: 1; duration: Config.growFadeIn; easing.type: Easing.OutCubic
-			}
+			// Solid from the start, like the island: only its shape grows.
+			PropertyAction { target: card; property: "opacity"; value: 1 }
 		}
 
 		MouseArea {
