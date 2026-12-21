@@ -896,6 +896,7 @@ PanelWindow {
 					Layout.leftMargin: 8
 					visible: status === Image.Ready
 					source: Launcher.webInfo?.image ?? ""
+					sourceSize: Qt.size(200, 200)
 					fillMode: Image.PreserveAspectFit
 					asynchronous: true
 				}

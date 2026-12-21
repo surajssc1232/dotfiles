@@ -109,6 +109,8 @@ PanelWindow {
 				Image {
 					anchors.fill: parent
 					source: root.player?.trackArtUrl ?? ""
+					// Covers arrive up to 3000px; decode near drawn size (×2 for HiDPI).
+					sourceSize: Qt.size(720, 720)
 					fillMode: Image.PreserveAspectCrop
 					asynchronous: true
 					visible: status === Image.Ready
@@ -144,6 +146,8 @@ PanelWindow {
 					Image {
 						anchors.fill: parent
 						source: root.player?.trackArtUrl ?? ""
+						// Covers arrive up to 3000px; decode near drawn size (×2 for HiDPI).
+						sourceSize: Qt.size(144, 144)
 						fillMode: Image.PreserveAspectCrop
 						asynchronous: true
 						visible: status === Image.Ready

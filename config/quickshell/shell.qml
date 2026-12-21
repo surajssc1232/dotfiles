@@ -189,10 +189,15 @@ ShellRoot {
 	}
 
 	// Bluetooth pairing requests: accept, compare or type a code, or a PIN.
-	Variants {
-		model: Quickshell.screens
+	// Built only while a request is pending; nothing of it is in memory otherwise.
+	LazyLoader {
+		active: Services.Bt.request !== null
 
-		BluetoothPrompt {}
+		Variants {
+			model: Quickshell.screens
+
+			BluetoothPrompt {}
+		}
 	}
 
 	// Session lock. Not per-monitor: a lock owns every output at once and
