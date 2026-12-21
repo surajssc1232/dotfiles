@@ -47,11 +47,48 @@ PanelWindow {
 		: root.mediaOpen ? "media"
 		: Osd.shown ? "osd"
 		: Island.flash ? "flash"
-		: Recorder.recording ? "recording"
-		: Rebuild.active ? "rebuild"
-		: Island.timerActive ? "timer"
-		: Island.swRunning ? "stopwatch"
+		: Recorder.recording && root.fresh === "recording" ? "recording"
+		: Rebuild.active && root.fresh === "rebuild" ? "rebuild"
+		: Island.timerActive && root.fresh === "timer" ? "timer"
+		: Island.swRunning && root.fresh === "stopwatch" ? "stopwatch"
 		: "idle"
+
+	// An activity (recording, rebuild, timer, stopwatch) takes over the
+	// whole island for its first two seconds, then steps aside into the
+	// small circle beside it, so the island goes back to normal and tucks
+	// away as usual.
+	property string fresh: ""
+
+	function arrive(kind: string, on: bool) {
+		if (on) {
+			root.fresh = kind;
+			freshTimer.restart();
+		} else if (root.fresh === kind) {
+			root.fresh = "";
+		}
+	}
+
+	Timer {
+		id: freshTimer
+		interval: 2000
+		onTriggered: root.fresh = ""
+	}
+
+	Connections {
+		target: Recorder
+		function onRecordingChanged() { root.arrive("recording", Recorder.recording); }
+	}
+
+	Connections {
+		target: Rebuild
+		function onActiveChanged() { root.arrive("rebuild", Rebuild.active); }
+	}
+
+	Connections {
+		target: Island
+		function onTimerRunningChanged() { root.arrive("timer", Island.timerRunning); }
+		function onSwRunningChanged() { root.arrive("stopwatch", Island.swRunning); }
+	}
 
 	// The runner-up, for the side bubble. Only real activities qualify; the
 	// clock never does.
@@ -113,7 +150,7 @@ PanelWindow {
 	anchors.top: true
 	exclusionMode: ExclusionMode.Ignore
 
-	implicitWidth: 620
+	implicitWidth: 1000
 	implicitHeight: 560
 
 	color: "transparent"
@@ -661,8 +698,8 @@ PanelWindow {
 		// Grows with a little overshoot, the way the real thing does.
 		Behavior on width { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
 		Behavior on height { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
-		Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-		Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+		Behavior on radius { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
+		Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
 		Behavior on color { ColorAnimation { duration: Config.themeFade } }
 		Behavior on border.color { ColorAnimation { duration: Config.animMed } }
 
@@ -959,53 +996,6 @@ PanelWindow {
 							playing: mediaCard.p?.isPlaying ?? false
 							count: 7
 						}
-					}
-				}
-
-				// The lyrics widget's lyrics, small: the line being sung, and
-				// the next one fainter under it.
-				Column {
-					id: lyricStrip
-					Layout.fillWidth: true
-					spacing: 3
-					visible: Config.lyrics && Lyrics.lines.length > 0
-
-					readonly property bool timed: Lyrics.following
-					readonly property string now: Lyrics.lines[Lyrics.index]?.text ?? ""
-					readonly property string next: lyricStrip.timed ? (Lyrics.lines[Lyrics.index + 1]?.text ?? "") : ""
-
-					Label {
-						id: lyricNow
-						width: parent.width
-						text: lyricStrip.now || "\u266a"
-						color: Config.accent
-						font.pixelSize: Config.fontSize
-						font.bold: true
-						// Wraps rather than cutting off; a very long line still
-						// stops at three.
-						wrapMode: Text.WordWrap
-						maximumLineCount: 3
-						elide: Text.ElideRight
-
-						// A new line arrives the island's way: fades and settles.
-						onTextChanged: lyricIn.restart()
-						ParallelAnimation {
-							id: lyricIn
-							NumberAnimation { target: lyricNow; property: "opacity"; from: 0; to: 1; duration: Config.growFadeIn; easing.type: Easing.OutCubic }
-							NumberAnimation { target: lyricNow; property: "scale"; from: 0.92; to: 1; duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
-						}
-						transformOrigin: Item.Left
-					}
-
-					Label {
-						width: parent.width
-						visible: text !== ""
-						text: lyricStrip.next
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 1
-						wrapMode: Text.WordWrap
-						maximumLineCount: 2
-						elide: Text.ElideRight
 					}
 				}
 
@@ -1484,7 +1474,7 @@ PanelWindow {
 		border.color: Config.border
 
 		visible: opacity > 0
-		opacity: shown && !root.hidden ? 1 : 0
+		opacity: shown && !root.hidden && !root.tucked ? 1 : 0
 		scale: shown ? 1 : 0.4
 		Behavior on opacity { NumberAnimation { duration: bubble.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
 		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
@@ -1673,6 +1663,59 @@ PanelWindow {
 				if (!p) return;
 				if (wheel.angleDelta.y < 0 && p.canGoNext) p.next();
 				else if (wheel.angleDelta.y > 0 && p.canGoPrevious) p.previous();
+			}
+		}
+	}
+
+	// ---- lyrics beside the cover ----
+	// While the island is tucked away and the cover sits alone at the top
+	// centre: the line being sung, under it, as faint text with a shadow.
+	Item {
+		id: tuckedLyric
+
+		readonly property string line: Config.lyrics && Lyrics.lines.length
+			? (Lyrics.lines[Lyrics.index]?.text ?? "") : ""
+		readonly property bool wanted: root.tucked && mediaBubble.shown && !root.hidden && line !== ""
+
+		// Centred under the cover, clear of the visualizer ring.
+		width: Math.min(lyricText.implicitWidth, parent.width - 16)
+		x: mediaBubble.x + mediaBubble.width / 2 - width / 2
+		y: mediaBubble.y + mediaBubble.height + 14
+		height: lyricText.implicitHeight
+
+		visible: opacity > 0
+		// Kept quiet, so it reads as a caption rather than a headline.
+		opacity: wanted ? 0.6 : 0
+		Behavior on opacity { NumberAnimation { duration: tuckedLyric.wanted ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+
+		layer.enabled: true
+		layer.effect: MultiEffect {
+			shadowEnabled: true
+			shadowColor: "#000000"
+			shadowOpacity: 1
+			shadowBlur: 0.9
+			blurMax: 24
+			shadowScale: 1.04
+			shadowVerticalOffset: 2
+		}
+
+		Label {
+			id: lyricText
+			width: parent.width
+			text: tuckedLyric.line
+			color: "white"
+			font.pixelSize: Config.fontSize
+			font.bold: true
+			elide: Text.ElideRight
+			transformOrigin: Item.Center
+
+			horizontalAlignment: Text.AlignHCenter
+			// Each new line arrives the island's way.
+			onTextChanged: lyricIn.restart()
+			ParallelAnimation {
+				id: lyricIn
+				NumberAnimation { target: lyricText; property: "opacity"; from: 0; to: 1; duration: Config.growFadeIn; easing.type: Easing.OutCubic }
+				NumberAnimation { target: lyricText; property: "scale"; from: 0.92; to: 1; duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
 			}
 		}
 	}
@@ -2528,7 +2571,7 @@ PanelWindow {
 			}
 		}
 
-		Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
 	}
 
 	component Dot: Rectangle {

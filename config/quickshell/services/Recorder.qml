@@ -83,7 +83,9 @@ Singleton {
 		if (root.recording || root.finishing) return;
 
 		const path = root.directory + "/Recording_" + root.timestamp() + ".mp4";
-		const args = ["wf-recorder", "-f", path];
+		// Hard cap at 60 fps. -r makes the output constant-rate: frames above
+		// 60 are dropped, never encoded, whatever the monitor's refresh rate.
+		const args = ["wf-recorder", "-f", path, "-r", "60"];
 
 		if (geometry) {
 			args.push("-g");

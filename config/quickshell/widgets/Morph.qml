@@ -48,7 +48,9 @@ Item {
 
 		// Solid from the first frame, like the island itself: it is the size
 		// that changes, not the opacity. Gone once it has folded away.
-		visible: m.showing
+		// Gone the moment it is back down to the pill on closing, so the pill
+		// does not linger on screen after the card has folded away.
+		visible: m.open || (folding.running && shell.width > m.fromWidth + 4)
 
 		Behavior on width { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
 		Behavior on height { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
@@ -68,7 +70,7 @@ Item {
 			scale: m.open ? 1 : 0.92
 
 			Behavior on opacity { NumberAnimation { duration: m.open ? 220 : 110; easing.type: Easing.OutCubic } }
-			Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+			Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
 		}
 
 		// The border on top, so it follows the morphing outline.

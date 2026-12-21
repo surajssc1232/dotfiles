@@ -278,7 +278,8 @@ PanelWindow {
 		id: panel
 
 		width: root.panelWidth
-		height: mediaPanel.visible ? parent.height - mediaPanel.height - Config.barMargin : parent.height
+		// The player used to sit under it; it lives in the island now.
+		height: parent.height
 		y: 0
 		// Off the edge when closed.
 		x: root.open ? parent.width - root.panelWidth - Config.barMargin : parent.width + 8
@@ -511,28 +512,6 @@ PanelWindow {
 	}
 
 	// ---- what is playing, its own card under the panel ----
-
-	Panel {
-		id: mediaPanel
-
-		width: root.panelWidth
-		height: media.implicitHeight + Config.inset * 2
-		y: parent.height - height
-		x: panel.x
-		// Not media.visible: that is false whenever this card is, so it would
-		// never come back once hidden.
-		visible: media.player !== null
-		clip: true
-
-		MediaCard {
-			id: media
-
-			x: Config.inset
-			y: Config.inset
-			width: parent.width - Config.inset * 2
-			active: root.open
-		}
-	}
 
 	// ---- parts ----
 
