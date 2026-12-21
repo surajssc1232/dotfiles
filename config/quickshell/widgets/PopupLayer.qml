@@ -24,7 +24,7 @@ PanelWindow {
 	// contain a text field turn this on for as long as the field is up.
 	property bool keyboardFocus: false
 
-	default property alias content: container.data
+	default property alias content: morph.content
 
 	// The window the anchor sits in. One that is not a full-width top bar
 	// says where it is on screen (originX/originY) and whether menus should
@@ -35,7 +35,7 @@ PanelWindow {
 	readonly property bool upward: host?.opensUp ?? false
 
 	// Kept mapped until the closing animation has played out.
-	visible: open || container.opacity > 0
+	visible: open || morph.showing
 	screen: anchorItem?.QsWindow?.window?.screen ?? null
 
 	anchors {
@@ -106,12 +106,12 @@ PanelWindow {
 
 		x: anchoredX
 
-		opacity: root.open ? 1 : 0
 		enabled: root.open
 
-		// The island's grow, out of the edge it opens from.
-		transform: Grow {
-			target: container
+		// The island's morph, out of the edge it opens from.
+		Morph {
+			id: morph
+			anchors.fill: parent
 			open: root.open
 			anchorY: root.upward ? 1 : 0
 		}
@@ -120,9 +120,6 @@ PanelWindow {
 		// instead of snapping, so the panel grows with what it now holds.
 		Behavior on height {
 			NumberAnimation { duration: Config.animMed; easing.type: Easing.OutQuint }
-		}
-		Behavior on opacity {
-			NumberAnimation { duration: root.open ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic }
 		}
 	}
 

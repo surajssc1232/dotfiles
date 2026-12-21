@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -42,7 +43,21 @@ PanelWindow {
 
 		anchors.fill: parent
 		opacity: Notes.shown ? 1 : 0
-		transform: Grow { target: card; open: Notes.shown; anchorX: 1; anchorY: 0 }
+		layer.enabled: !grow.settled
+		layer.effect: MultiEffect {
+			maskEnabled: true
+			maskSource: grow
+			maskThresholdMin: 0.5
+			maskSpreadAtMin: 1
+		}
+
+		// The island's morph: the card is cut to a pill that grows into it.
+		MorphMask {
+			id: grow
+			open: Notes.shown
+			anchorX: 1
+			anchorY: 0
+		}
 
 		Behavior on opacity { NumberAnimation { duration: Notes.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
 

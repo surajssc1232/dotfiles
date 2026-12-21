@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -111,9 +112,17 @@ PanelWindow {
 		transformOrigin: Config.barAtBottom ? Item.Bottom : Item.Top
 
 		// The island's grow, played each time it is shown.
-		transform: Grow {
+		layer.enabled: !grow.settled
+		layer.effect: MultiEffect {
+			maskEnabled: true
+			maskSource: grow
+			maskThresholdMin: 0.5
+			maskSpreadAtMin: 1
+		}
+
+		// The island's morph: the card is cut to a pill that grows into it.
+		MorphMask {
 			id: grow
-			target: card
 			anchorY: Config.barAtBottom ? 1 : 0
 		}
 

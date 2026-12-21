@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import qs
@@ -117,7 +118,20 @@ PanelWindow {
 		x: Math.max(8, Math.min(root.width - width - 8, Desktop.menuAt.x))
 		y: Math.max(8, Math.min(root.height - height - 8, Desktop.menuAt.y))
 
-		transform: Grow { id: grow; target: card; anchorX: 0; anchorY: 0 }
+		layer.enabled: !grow.settled
+		layer.effect: MultiEffect {
+			maskEnabled: true
+			maskSource: grow
+			maskThresholdMin: 0.5
+			maskSpreadAtMin: 1
+		}
+
+		// The island's morph: the card is cut to a pill that grows into it.
+		MorphMask {
+			id: grow
+			anchorX: 0
+			anchorY: 0
+		}
 		Connections {
 			target: root
 			function onVisibleChanged() { if (root.visible) grow.play(); }

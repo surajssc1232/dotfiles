@@ -160,7 +160,7 @@ Singleton {
 	// needs to change.
 	readonly property bool switcher: false
 
-	// The dynamic island at the bottom centre (modules/DynamicIsland.qml).
+	// The dynamic island at the top centre (modules/DynamicIsland.qml).
 	// While it is on it also takes over the volume/brightness OSD, which
 	// would otherwise pop up in the same spot.
 	readonly property bool island: true
@@ -170,16 +170,21 @@ Singleton {
 	// on the dashboard's Bar page. Turn it back on and both show.
 	readonly property bool topBar: false
 
-	// Height kept clear for the resting island at the bottom of the screen.
+	// Height of the resting island.
 	readonly property int islandHeight: 40
 
+	// The island tucks itself away this long after it last had anything to
+	// show; push the pointer to the top edge to bring it back.
+	readonly property bool islandAutoHide: true
+	readonly property int islandHideDelay: 2500
+
 	// True when bar menus open upward, out of the island.
-	readonly property bool barAtBottom: island && !topBar
+	readonly property bool barAtBottom: false
 
 	// What overlays leave free at the top and bottom edges, so they clear
 	// whichever bar is showing.
 	readonly property int topInset: topBar ? barMargin * 2 + barHeight : barMargin
-	readonly property int bottomInset: island ? islandHeight + barMargin * 2 : barMargin
+	readonly property int bottomInset: barMargin
 
 	// Clipboard history. Everything copied as text is kept in the shell's own
 	// state directory, so turning this off is also how you stop it reaching

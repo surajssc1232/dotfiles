@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
@@ -43,6 +44,7 @@ PanelWindow {
 
 	// ---- what is shown ----
 	readonly property string mode: Island.expanded ? "expanded"
+		: root.mediaOpen ? "media"
 		: Osd.shown ? "osd"
 		: Island.flash ? "flash"
 		: Recorder.recording ? "recording"
@@ -68,6 +70,9 @@ PanelWindow {
 		return "";
 	}
 
+	// The player's width, shared by the island's size and its content.
+	readonly property int mediaWidth: 350
+
 	readonly property bool isNotification: Island.flash?.kind === "notification"
 
 	// A notification's own buttons, bar the default one (that is a click on
@@ -77,8 +82,10 @@ PanelWindow {
 		: []
 
 	readonly property size target: {
+		if (root.tucked) return Qt.size(120, 12);
 		switch (root.mode) {
 		case "expanded": return Qt.size(500, Island.page === "controls" ? 520 : 400);
+		case "media": return Qt.size(root.mediaWidth, cardCol.implicitHeight + 28);
 		case "osd": return Qt.size(290, 40);
 		case "flash": return root.isNotification
 			? Qt.size(420, root.flashActions.length ? 96 : 56) : Qt.size(320, 46);
@@ -93,31 +100,56 @@ PanelWindow {
 	// layers once mapped), so over a fullscreen window it hides itself unless
 	// it has something to say: a resting clock never sits over a video, but
 	// a volume change or an alert still shows.
-	readonly property bool hot: root.mode === "expanded" || root.mode === "osd"
+	readonly property bool hot: root.mode === "expanded" || root.mode === "media" || root.mode === "osd"
 		|| root.mode === "flash" || root.mode === "recording"
 	readonly property bool fullscreen: ToplevelManager.activeToplevel?.fullscreen ?? false
 	readonly property bool hidden: root.fullscreen && !root.hot
 
-	anchors.bottom: true
-	margins.bottom: Config.barMargin + 2
+	// At the top centre, over the windows: it reserves no space, so windows
+	// keep the whole screen.
+	anchors.top: true
+	exclusionMode: ExclusionMode.Ignore
 
 	implicitWidth: 620
-	implicitHeight: 540
+	implicitHeight: 560
 
 	color: "transparent"
-	// Windows stay clear of the resting pill, as they did of the top bar.
-	// The compositor's own outer gap is taken off so the two do not stack.
-	exclusiveZone: Math.max(0, Config.bottomInset - Config.compositorGap)
+
+	// ---- auto-hide ----
+	// Tucks up out of sight once it has had nothing to show for a moment, and
+	// drops back down for anything it has to say, or when the pointer is
+	// pushed against the top edge above it.
+	property int openPopups: 0
+	readonly property bool hovering: hover.hovered || mediaHover.hovered || bubbleHover.hovered || edgeHover.hovered
+	readonly property bool needed: !Config.islandAutoHide || root.hovering || root.openPopups > 0
+		|| root.mode === "expanded" || root.mode === "media" || root.mode === "osd"
+		|| root.mode === "flash" || root.mode === "recording"
+	property bool tucked: false
+
+	onNeededChanged: {
+		if (root.needed) {
+			tuckTimer.stop();
+			root.tucked = false;
+		} else {
+			tuckTimer.restart();
+		}
+	}
+
+	Timer {
+		id: tuckTimer
+		interval: Config.islandHideDelay
+		running: !root.needed
+		onTriggered: root.tucked = !root.needed
+	}
 
 	// ---- for the bar pills' menus (widgets/PopupLayer.qml) ----
-	// They open upward, centred on their pill, and sit just above the resting
-	// pill: the dashboard folds away as one opens, so it has the room.
-	readonly property bool opensUp: true
+	// They drop down under the island, centred on it.
+	readonly property bool opensUp: false
 	readonly property real originX: ((root.screen?.width ?? 1920) - root.width) / 2
-	readonly property real originY: (root.screen?.height ?? 1080) - root.margins.bottom - root.height
-	readonly property real popupBottom: (root.screen?.height ?? 1080) - Config.bottomInset - 2
+	readonly property real originY: 0
 
 	function popupOpened(open: bool) {
+		root.openPopups = Math.max(0, root.openPopups + (open ? 1 : -1));
 		if (open) Island.expanded = false;
 	}
 
@@ -209,6 +241,7 @@ PanelWindow {
 				notifications: root.openNotifs, storage: root.openStorage, nix: root.openNix,
 				settings: () => Island.open("controls"), wallpaper: root.openWallpaper,
 				themes: root.openThemes, processes: root.openProcesses, recorder: root.openRecorder,
+				record: () => Recorder.recording ? Recorder.stop() : root.startRecording(""),
 				session: root.openSession
 			}[name];
 			if (open) open();
@@ -223,7 +256,8 @@ PanelWindow {
 		id: dock
 
 		anchors.horizontalCenter: parent.horizontalCenter
-		anchors.bottom: parent.bottom
+		anchors.top: parent.top
+		anchors.topMargin: Config.barMargin
 		width: 1
 		height: Config.islandHeight
 		opacity: 0
@@ -427,12 +461,83 @@ PanelWindow {
 
 	// Only the pill (and the bubble) take input; the rest of this large
 	// surface lets clicks through to whatever is underneath.
+	// Tucked away, only a strip along the top edge, to bring it back.
 	mask: Region {
-		item: root.hidden ? null : island
+		item: root.hidden || root.tucked ? null : island
 
-		Region { item: bubble.visible && !root.hidden ? bubble : null }
+		Region { item: bubble.visible && !root.hidden && !root.tucked ? bubble : null }
 		Region { item: mediaBubble.visible && !root.hidden ? mediaBubble : null }
-		Region { item: mediaCard.visible && !root.hidden ? mediaCard : null }
+		Region { item: root.tucked && !root.hidden ? edge : null }
+	}
+
+	// The strip along the top edge that brings it back.
+	Item {
+		id: edge
+		anchors.top: parent.top
+		anchors.horizontalCenter: parent.horizontalCenter
+		width: 360
+		height: 3
+		HoverHandler { id: edgeHover }
+	}
+
+	// ---- resting clock ----
+	// While the island is tucked away: the time and temperature in the top
+	// right of the screen, as bare text with a soft shadow, over the windows and
+	// taking no input. Gone under fullscreen windows.
+	PanelWindow {
+		screen: root.screen
+		anchors.top: true
+		anchors.right: true
+		margins.top: 8
+		margins.right: 18
+		exclusionMode: ExclusionMode.Ignore
+		implicitWidth: restCol.implicitWidth + 24
+		implicitHeight: restCol.implicitHeight + 24
+		color: "transparent"
+		mask: Region {}
+		WlrLayershell.layer: WlrLayer.Top
+		WlrLayershell.namespace: "quickshell-island-clock"
+
+		Item {
+			anchors.fill: parent
+			opacity: root.tucked && !root.fullscreen ? 1 : 0
+			Behavior on opacity { NumberAnimation { duration: root.tucked ? 400 : 160; easing.type: Easing.OutCubic } }
+
+			layer.enabled: true
+			layer.effect: MultiEffect {
+				shadowEnabled: true
+				shadowColor: "#000000"
+				shadowOpacity: 1
+				shadowBlur: 0.9
+				blurMax: 24
+				shadowScale: 1.04
+				shadowVerticalOffset: 2
+				shadowHorizontalOffset: 0
+			}
+
+			Row {
+				id: restCol
+				x: 12
+				y: 12
+				spacing: 12
+
+				Label {
+					text: Qt.formatTime(clock.date, Config.clockFormat)
+					color: "white"
+					font.bold: true
+					font.pixelSize: Config.fontSize + 6
+				}
+
+				Label {
+					anchors.baseline: parent.children[0].baseline
+					visible: Weather.valid
+					text: Math.round(Weather.temperature) + "°"
+					color: Qt.alpha("white", 0.85)
+					font.pixelSize: Config.fontSize + 2
+				}
+			}
+
+		}
 	}
 
 	// Keep-awake, held by the first screen's island only.
@@ -511,7 +616,16 @@ PanelWindow {
 	Rectangle {
 		id: island
 
-		anchors.bottom: parent.bottom
+		// Slides up off the top while tucked, and drops back with the
+		// island's overshoot.
+		anchors.top: parent.top
+		// Tucked, it folds into a sliver above the top edge; it comes back
+		// with its own morph, growing out of that sliver like any change of
+		// what it shows.
+		anchors.topMargin: root.tucked ? -16 : Config.barMargin
+		Behavior on anchors.topMargin {
+			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
+		}
 		anchors.horizontalCenter: parent.horizontalCenter
 		// Shifted left while the bubble is out, so the pair stays centred.
 		// Shifted while a bubble is out on either side, so the group stays centred.
@@ -520,7 +634,9 @@ PanelWindow {
 
 		width: root.target.width
 		height: root.target.height
-		radius: root.mode === "expanded" ? 26 : height / 2
+		// A pill while it is a single line; the popups' corners once it is a
+		// card (the dashboard, the player, a notification with buttons).
+		radius: root.target.height > 48 ? Config.panelRadius : height / 2
 
 		opacity: root.hidden ? 0 : 1
 		visible: opacity > 0
@@ -531,8 +647,8 @@ PanelWindow {
 		clip: true
 
 		// Grows with a little overshoot, the way the real thing does.
-		Behavior on width { NumberAnimation { duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
-		Behavior on height { NumberAnimation { duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
+		Behavior on width { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
+		Behavior on height { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
 		Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
 		Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
 		Behavior on color { ColorAnimation { duration: Config.themeFade } }
@@ -573,6 +689,8 @@ PanelWindow {
 					return;
 				}
 				switch (root.mode) {
+				case "media":
+					return;
 				case "recording":
 					Recorder.stop();
 					return;
@@ -752,6 +870,156 @@ PanelWindow {
 					color: Config.fgDim
 					font.pixelSize: Config.fontSize - 1
 					font.features: ({ "tnum": 1 })
+				}
+			}
+		}
+
+		// ---------- media ----------
+		// Hovering the cover on the left turns the island itself into the
+		// player, with the same morph as a notification arriving.
+		Face {
+			id: mediaCard
+			on: root.mode === "media"
+			readonly property var p: Island.player
+
+			ColumnLayout {
+				id: cardCol
+				// Laid out at full width throughout, so nothing reflows while
+				// the card is still growing.
+				anchors.left: parent.left
+				anchors.top: parent.top
+				anchors.margins: 14
+				width: root.mediaWidth - 28
+				spacing: 10
+
+				RowLayout {
+					Layout.fillWidth: true
+					spacing: 12
+
+					Cover {
+						Layout.preferredWidth: 76
+						Layout.preferredHeight: 76
+						radius: 14
+					}
+
+					ColumnLayout {
+						Layout.fillWidth: true
+						Layout.minimumWidth: 0
+						spacing: 1
+
+						Label {
+							Layout.fillWidth: true
+							text: mediaCard.p?.identity ?? ""
+							color: Config.accent
+							font.pixelSize: Config.fontSize - 4
+							font.capitalization: Font.AllUppercase
+							font.letterSpacing: 1
+							elide: Text.ElideRight
+						}
+
+						Label {
+							Layout.fillWidth: true
+							text: mediaCard.p?.trackTitle || "Unknown"
+							font.bold: true
+							wrapMode: Text.Wrap
+							maximumLineCount: 2
+							elide: Text.ElideRight
+						}
+
+						Label {
+							Layout.fillWidth: true
+							text: mediaCard.p?.trackArtist ?? ""
+							visible: text !== ""
+							color: Config.fgDim
+							font.pixelSize: Config.fontSize - 2
+							elide: Text.ElideRight
+						}
+
+						Item { Layout.fillHeight: true }
+
+						Bars {
+							Layout.preferredWidth: 40
+							Layout.preferredHeight: 14
+							playing: mediaCard.p?.isPlaying ?? false
+							count: 7
+						}
+					}
+				}
+
+				ColumnLayout {
+					Layout.fillWidth: true
+					spacing: 1
+					visible: mediaCard.p?.lengthSupported ?? false
+
+					Slider {
+						Layout.fillWidth: true
+						value: mediaCard.p && mediaCard.p.length > 0 ? mediaCard.p.position / mediaCard.p.length : 0
+						enabled: mediaCard.p?.canSeek ?? false
+						onMoved: v => { if (mediaCard.p) mediaCard.p.position = v * mediaCard.p.length; }
+					}
+
+					RowLayout {
+						Layout.fillWidth: true
+
+						Label {
+							text: Island.format((mediaCard.p?.position ?? 0) * 1000)
+							color: Config.fgDim
+							font.pixelSize: Config.fontSize - 4
+							font.features: ({ "tnum": 1 })
+						}
+
+						Item { Layout.fillWidth: true }
+
+						Label {
+							text: "-" + Island.format(((mediaCard.p?.length ?? 0) - (mediaCard.p?.position ?? 0)) * 1000)
+							color: Config.fgDim
+							font.pixelSize: Config.fontSize - 4
+							font.features: ({ "tnum": 1 })
+						}
+					}
+				}
+
+				RowLayout {
+					Layout.alignment: Qt.AlignHCenter
+					spacing: 12
+
+					Round {
+						icon: "\uf074"   // shuffle
+						size: 30
+						active: mediaCard.p?.shuffle ?? false
+						enabled: mediaCard.p?.shuffleSupported ?? false
+						onClicked: mediaCard.p.shuffle = !mediaCard.p.shuffle
+					}
+
+					Round {
+						icon: Config.icons.prev
+						size: 34
+						enabled: mediaCard.p?.canGoPrevious ?? false
+						onClicked: mediaCard.p.previous()
+					}
+
+					Round {
+						icon: mediaCard.p?.isPlaying ? Config.icons.pause : Config.icons.play
+						size: 42
+						filled: true
+						enabled: mediaCard.p?.canTogglePlaying ?? false
+						onClicked: mediaCard.p.togglePlaying()
+					}
+
+					Round {
+						icon: Config.icons.next
+						size: 34
+						enabled: mediaCard.p?.canGoNext ?? false
+						onClicked: mediaCard.p.next()
+					}
+
+					Round {
+						icon: Config.icons.lyrics
+						size: 30
+						active: Lyrics.shown
+						enabled: Config.lyrics
+						onClicked: Lyrics.toggle()
+					}
 				}
 			}
 		}
@@ -1031,7 +1299,9 @@ PanelWindow {
 			function onSecondaryChanged() { if (root.secondary !== "") bubble.kind = root.secondary; }
 		}
 
-		anchors.bottom: parent.bottom
+		HoverHandler { id: bubbleHover }
+
+		anchors.top: island.top
 		anchors.left: island.right
 		anchors.leftMargin: 8
 		width: island.height
@@ -1095,23 +1365,53 @@ PanelWindow {
 	Rectangle {
 		id: mediaBubble
 
-		readonly property bool shown: (Island.player?.isPlaying ?? false) && root.mode !== "expanded"
+		// Stays while its player is open, so pausing from it does not pull
+		// the player away from under the pointer.
+		readonly property bool shown: !!Island.player && ((Island.player.isPlaying ?? false) || root.mediaOpen)
+			&& root.mode !== "expanded"
 
-		anchors.bottom: parent.bottom
-		anchors.right: island.left
-		anchors.rightMargin: 8
+		// Beside the island; while the island is tucked away, alone at the
+		// top centre. It moves between the two with the island's morph, and
+		// follows the island exactly the rest of the time.
+		// While moving, it heads for where the island will end up, not where
+		// the growing island is at that moment.
+		x: root.tucked ? (parent.width - width) / 2
+			: mediaBubble.moving ? parent.width / 2 + island.anchors.horizontalCenterOffset - root.target.width / 2 - width - 8
+			: island.x - width - 8
+		y: Config.barMargin
+		property bool moving: false
+		Behavior on x {
+			enabled: mediaBubble.moving
+			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
+		}
+		Behavior on y {
+			enabled: mediaBubble.moving
+			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
+		}
+		Timer {
+			id: bubbleMove
+			interval: Config.growIn
+			onTriggered: mediaBubble.moving = false
+		}
+		Connections {
+			target: root
+			function onTuckedChanged() {
+				mediaBubble.moving = true;
+				bubbleMove.restart();
+			}
+		}
 		width: 38
 		height: 38
 		radius: width / 2
 		color: Config.bg
 		border.width: 1
-		border.color: mediaHover.hovered || cardHover.hovered ? Config.accent : Config.border
+		border.color: root.mediaOpen ? Config.accent : Config.border
 
 		visible: opacity > 0
 		opacity: shown && !root.hidden ? 1 : 0
 		scale: shown ? 1 : 0.4
-		Behavior on opacity { NumberAnimation { duration: 220 } }
-		Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
+		Behavior on opacity { NumberAnimation { duration: shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
 		Behavior on border.color { ColorAnimation { duration: Config.animFast } }
 
 		Cover {
@@ -1139,7 +1439,8 @@ PanelWindow {
 
 	// Open while the pointer is on the cover or the card, and a moment after
 	// it leaves, so crossing the gap between them does not close it.
-	readonly property bool mediaWanted: mediaBubble.shown && (mediaHover.hovered || cardHover.hovered)
+	readonly property bool mediaWanted: mediaBubble.shown
+		&& (mediaHover.hovered || (root.mediaOpen && hover.hovered))
 	property bool mediaOpen: false
 	onMediaWantedChanged: {
 		if (root.mediaWanted) {
@@ -1154,183 +1455,6 @@ PanelWindow {
 		id: mediaCloser
 		interval: 280
 		onTriggered: root.mediaOpen = root.mediaWanted
-	}
-
-	// Morphs out of the circle exactly as the island morphs out of its pill:
-	// the same size change, overshoot and corner rounding, with the content
-	// fading in a beat later — and folds back into the circle on the way out.
-	Rectangle {
-		id: mediaCard
-
-		readonly property var p: Island.player
-		readonly property int openWidth: 330
-
-		anchors.bottom: mediaBubble.bottom
-		anchors.left: mediaBubble.left
-		width: root.mediaOpen ? openWidth : mediaBubble.width
-		height: root.mediaOpen ? cardCol.implicitHeight + 28 : mediaBubble.height
-		radius: root.mediaOpen ? Config.panelRadius : height / 2
-		color: Config.bg
-		border.width: 1
-		border.color: Config.border
-		clip: true
-
-		visible: (root.mediaOpen || width > mediaBubble.width + 1) && !root.hidden
-
-		Behavior on width { NumberAnimation { duration: root.mediaOpen ? Config.growIn : Config.growOut + 100; easing.type: root.mediaOpen ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: Config.growOvershoot } }
-		Behavior on height { NumberAnimation { duration: root.mediaOpen ? Config.growIn : Config.growOut + 100; easing.type: root.mediaOpen ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: Config.growOvershoot } }
-		Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-
-		HoverHandler { id: cardHover }
-
-		ColumnLayout {
-			id: cardCol
-			// Laid out at full width throughout, so nothing reflows while
-			// the card is still growing.
-			anchors.left: parent.left
-			anchors.top: parent.top
-			anchors.margins: 14
-			width: mediaCard.openWidth - 28
-			spacing: 10
-
-			opacity: root.mediaOpen ? 1 : 0
-			Behavior on opacity {
-				SequentialAnimation {
-					PauseAnimation { duration: root.mediaOpen ? 120 : 0 }
-					NumberAnimation { duration: root.mediaOpen ? 220 : 110; easing.type: Easing.OutCubic }
-				}
-			}
-
-			RowLayout {
-				Layout.fillWidth: true
-				spacing: 12
-
-				Cover {
-					Layout.preferredWidth: 76
-					Layout.preferredHeight: 76
-					radius: 14
-				}
-
-				ColumnLayout {
-					Layout.fillWidth: true
-					Layout.minimumWidth: 0
-					spacing: 1
-
-					Label {
-						Layout.fillWidth: true
-						text: mediaCard.p?.identity ?? ""
-						color: Config.accent
-						font.pixelSize: Config.fontSize - 4
-						font.capitalization: Font.AllUppercase
-						font.letterSpacing: 1
-						elide: Text.ElideRight
-					}
-
-					Label {
-						Layout.fillWidth: true
-						text: mediaCard.p?.trackTitle || "Unknown"
-						font.bold: true
-						wrapMode: Text.Wrap
-						maximumLineCount: 2
-						elide: Text.ElideRight
-					}
-
-					Label {
-						Layout.fillWidth: true
-						text: mediaCard.p?.trackArtist ?? ""
-						visible: text !== ""
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 2
-						elide: Text.ElideRight
-					}
-
-					Item { Layout.fillHeight: true }
-
-					Bars {
-						Layout.preferredWidth: 40
-						Layout.preferredHeight: 14
-						playing: mediaCard.p?.isPlaying ?? false
-						count: 7
-					}
-				}
-			}
-
-			ColumnLayout {
-				Layout.fillWidth: true
-				spacing: 1
-				visible: mediaCard.p?.lengthSupported ?? false
-
-				Slider {
-					Layout.fillWidth: true
-					value: mediaCard.p && mediaCard.p.length > 0 ? mediaCard.p.position / mediaCard.p.length : 0
-					enabled: mediaCard.p?.canSeek ?? false
-					onMoved: v => { if (mediaCard.p) mediaCard.p.position = v * mediaCard.p.length; }
-				}
-
-				RowLayout {
-					Layout.fillWidth: true
-
-					Label {
-						text: Island.format((mediaCard.p?.position ?? 0) * 1000)
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 4
-						font.features: ({ "tnum": 1 })
-					}
-
-					Item { Layout.fillWidth: true }
-
-					Label {
-						text: "-" + Island.format(((mediaCard.p?.length ?? 0) - (mediaCard.p?.position ?? 0)) * 1000)
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 4
-						font.features: ({ "tnum": 1 })
-					}
-				}
-			}
-
-			RowLayout {
-				Layout.alignment: Qt.AlignHCenter
-				spacing: 12
-
-				Round {
-					icon: "\uf074"   // shuffle
-					size: 30
-					active: mediaCard.p?.shuffle ?? false
-					enabled: mediaCard.p?.shuffleSupported ?? false
-					onClicked: mediaCard.p.shuffle = !mediaCard.p.shuffle
-				}
-
-				Round {
-					icon: Config.icons.prev
-					size: 34
-					enabled: mediaCard.p?.canGoPrevious ?? false
-					onClicked: mediaCard.p.previous()
-				}
-
-				Round {
-					icon: mediaCard.p?.isPlaying ? Config.icons.pause : Config.icons.play
-					size: 42
-					filled: true
-					enabled: mediaCard.p?.canTogglePlaying ?? false
-					onClicked: mediaCard.p.togglePlaying()
-				}
-
-				Round {
-					icon: Config.icons.next
-					size: 34
-					enabled: mediaCard.p?.canGoNext ?? false
-					onClicked: mediaCard.p.next()
-				}
-
-				Round {
-					icon: Config.icons.lyrics
-					size: 30
-					active: Lyrics.shown
-					enabled: Config.lyrics
-					onClicked: Lyrics.toggle()
-				}
-			}
-		}
 	}
 
 	// ================================================================
@@ -2441,6 +2565,7 @@ PanelWindow {
 			const ctx = getContext("2d");
 			ctx.reset();
 			const r = Math.min(width, height) / 2 - thickness / 2;
+			if (r <= 0) return;
 			ctx.lineWidth = thickness;
 			ctx.lineCap = "round";
 			ctx.strokeStyle = Qt.alpha(Config.fg, 0.12);
@@ -2468,6 +2593,7 @@ PanelWindow {
 
 		Layout.fillWidth: true
 		Layout.fillHeight: true
+		Layout.preferredHeight: 128
 
 		Canvas {
 			id: spark
