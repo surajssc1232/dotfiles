@@ -23,7 +23,7 @@ Singleton {
 	property bool expanded: false
 	property string page: "home"
 
-	readonly property var pages: ["home", "media", "controls", "timer", "system"]
+	readonly property var pages: ["home", "bar", "media", "controls", "timer", "system"]
 
 	function toggle() {
 		if (!root.expanded) root.page = root.player && root.player.isPlaying ? "media" : "home";

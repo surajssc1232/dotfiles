@@ -16,9 +16,14 @@ import qs.widgets
 //   countdown  >  stopwatch  >  music  >  clock and weather.
 // A second activity, if there is one, rides alongside in a small bubble.
 //
-// Expanded, it has five pages: home, media, controls, timer and system.
+// Expanded, it has six pages: home, bar, media, controls, timer and system.
+// "Bar" carries every pill of the old top bar — workspaces, window title,
+// clock and calendar, weather, resources, network, NixOS, tray, notification
+// centre, volume and mixer, battery, control centre — each with its own menu,
+// which opens upward out of the island.
 //
-// Collapsed: click opens it, right-click plays/pauses, scroll changes volume.
+// Collapsed: click opens it, right-click plays/pauses, scroll changes volume;
+// the workspace numbers on the resting pill switch workspace.
 // Expanded: it closes once the pointer has been away from it for a moment.
 PanelWindow {
 	id: root
@@ -33,7 +38,7 @@ PanelWindow {
 		: Recorder.recording ? "recording"
 		: Island.timerActive ? "timer"
 		: Island.swRunning ? "stopwatch"
-		: Island.player ? "media"
+		: Island.player?.isPlaying ? "media"
 		: "idle"
 
 	// The runner-up, for the side bubble. Only real activities qualify; the
@@ -70,10 +75,14 @@ PanelWindow {
 		}
 	}
 
-	// Above fullscreen windows only while it has something to say, so a
-	// resting clock never sits over a video.
+	// Always on the overlay layer (a layer surface cannot be moved between
+	// layers once mapped), so over a fullscreen window it hides itself unless
+	// it has something to say: a resting clock never sits over a video, but
+	// a volume change or an alert still shows.
 	readonly property bool hot: root.mode === "expanded" || root.mode === "osd"
 		|| root.mode === "flash" || root.mode === "recording"
+	readonly property bool fullscreen: ToplevelManager.activeToplevel?.fullscreen ?? false
+	readonly property bool hidden: root.fullscreen && !root.hot
 
 	anchors.bottom: true
 	margins.bottom: Config.barMargin + 2
@@ -82,16 +91,30 @@ PanelWindow {
 	implicitHeight: 420
 
 	color: "transparent"
-	exclusionMode: ExclusionMode.Ignore
-	WlrLayershell.layer: root.hot ? WlrLayer.Overlay : WlrLayer.Top
+	// Windows stay clear of the resting pill, as they did of the top bar.
+	// The compositor's own outer gap is taken off so the two do not stack.
+	exclusiveZone: Math.max(0, Config.bottomInset - Config.compositorGap)
+
+	// ---- for the bar pills' menus (widgets/PopupLayer.qml) ----
+	// They open upward, centred on their pill, and sit just above the resting
+	// pill: the dashboard folds away as one opens, so it has the room.
+	readonly property bool opensUp: true
+	readonly property real originX: ((root.screen?.width ?? 1920) - root.width) / 2
+	readonly property real originY: (root.screen?.height ?? 1080) - root.margins.bottom - root.height
+	readonly property real popupBottom: (root.screen?.height ?? 1080) - Config.bottomInset - 2
+
+	function popupOpened(open: bool) {
+		if (open) Island.expanded = false;
+	}
+	WlrLayershell.layer: WlrLayer.Overlay
 	WlrLayershell.namespace: "quickshell-island"
 
 	// Only the pill (and the bubble) take input; the rest of this large
 	// surface lets clicks through to whatever is underneath.
 	mask: Region {
-		item: island
+		item: root.hidden ? null : island
 
-		Region { item: bubble.visible ? bubble : null }
+		Region { item: bubble.visible && !root.hidden ? bubble : null }
 	}
 
 	// Keep-awake, held by the first screen's island only.
@@ -152,6 +175,10 @@ PanelWindow {
 		width: root.target.width
 		height: root.target.height
 		radius: root.mode === "expanded" ? 26 : height / 2
+
+		opacity: root.hidden ? 0 : 1
+		visible: opacity > 0
+		Behavior on opacity { NumberAnimation { duration: 180 } }
 		color: Config.bg
 		border.width: 1
 		border.color: root.mode === "flash" && Island.flash?.kind === "timer" ? Config.accent : Config.border
@@ -234,6 +261,49 @@ PanelWindow {
 				id: idleRow
 				anchors.centerIn: parent
 				spacing: 8
+
+				// Workspaces on this monitor; click one to go there.
+				Row {
+					visible: Niri.available
+					spacing: 2
+
+					Repeater {
+						model: Niri.on(root.screen?.name ?? "")
+
+						MouseArea {
+							id: wsDot
+							required property var modelData
+
+							width: Math.max(18, wsLabel.implicitWidth + 10)
+							height: 20
+							cursorShape: Qt.PointingHandCursor
+							hoverEnabled: true
+							onClicked: Niri.focus(wsDot.modelData)
+
+							Rectangle {
+								anchors.fill: parent
+								radius: height / 2
+								color: wsDot.modelData.active ? Qt.alpha(Config.accent, 0.28)
+									: wsDot.containsMouse ? Config.hover(Config.bg) : "transparent"
+								border.width: wsDot.modelData.urgent ? 1 : 0
+								border.color: Config.red
+								Behavior on color { ColorAnimation { duration: Config.animFast } }
+							}
+
+							Label {
+								id: wsLabel
+								anchors.centerIn: parent
+								text: wsDot.modelData.name || wsDot.modelData.idx
+								color: wsDot.modelData.active ? Config.accent
+									: wsDot.modelData.windows.length ? Config.fg : Config.fgDim
+								font.bold: wsDot.modelData.active
+								font.pixelSize: Config.fontSize - 2
+							}
+						}
+					}
+				}
+
+				Dot { visible: Niri.available }
 
 				Label {
 					text: Qt.formatTime(clock.date, Config.clockFormat)
@@ -572,7 +642,8 @@ PanelWindow {
 
 					Repeater {
 						model: [
-							{ id: "home", icon: "", name: "Home" },
+							{ id: "home", icon: "\uf015", name: "Home" },
+							{ id: "bar", icon: "\uf0c9", name: "Bar" },
 							{ id: "media", icon: Config.icons.music, name: "Media" },
 							{ id: "controls", icon: Config.icons.mixer, name: "Controls" },
 							{ id: "timer", icon: Config.icons.clockFace, name: "Timer" },
@@ -602,6 +673,7 @@ PanelWindow {
 					Layout.fillHeight: true
 
 					HomePage { on: Island.page === "home" }
+					BarPage { on: Island.page === "bar" }
 					MediaPage { on: Island.page === "media" }
 					ControlsPage { on: Island.page === "controls" }
 					TimerPage { on: Island.page === "timer" }
@@ -637,7 +709,7 @@ PanelWindow {
 		border.color: Config.border
 
 		visible: opacity > 0
-		opacity: shown ? 1 : 0
+		opacity: shown && !root.hidden ? 1 : 0
 		scale: shown ? 1 : 0.4
 		Behavior on opacity { NumberAnimation { duration: 220 } }
 		Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
@@ -890,6 +962,100 @@ PanelWindow {
 			}
 
 			Item { Layout.fillHeight: true }
+		}
+	}
+
+	// Everything the top bar had, as the very same pills: each keeps its
+	// click, scroll and menu, and the menus open upward out of the island.
+	component BarPage: Face {
+		ColumnLayout {
+			anchors.fill: parent
+			spacing: 10
+
+			Section {
+				title: "Workspaces"
+
+				Workspaces {}
+
+				WindowTitle {
+					Layout.fillWidth: true
+					Layout.minimumWidth: 0
+					Layout.leftMargin: 4
+					font.pixelSize: Config.fontSize - 1
+				}
+			}
+
+			Section {
+				title: "Time & weather"
+
+				Clock {}
+				IslandWeather {}
+				RecordIndicator {}
+			}
+
+			Section {
+				title: "System"
+
+				Resources {}
+				NetSpeed {}
+				NixPill {}
+			}
+
+			RowLayout {
+				Layout.fillWidth: true
+				spacing: 10
+
+				Section {
+					title: "Tray"
+
+					SysTray {}
+					NotificationCenter {}
+				}
+
+				Section {
+					title: "Quick"
+
+					Volume {}
+					Battery {}
+					Settings {}
+				}
+			}
+
+			Item { Layout.fillHeight: true }
+		}
+	}
+
+	// A labelled card holding a row of bar pills.
+	component Section: Rectangle {
+		id: sec
+		property string title
+		default property alias content: secRow.data
+
+		Layout.fillWidth: true
+		implicitHeight: secCol.implicitHeight + 16
+		radius: 14
+		color: Config.surfaceGroup
+
+		ColumnLayout {
+			id: secCol
+			anchors.fill: parent
+			anchors.margins: 8
+			anchors.leftMargin: 10
+			spacing: 4
+
+			Label {
+				text: sec.title
+				color: Config.fgDim
+				font.pixelSize: Config.fontSize - 4
+				font.capitalization: Font.AllUppercase
+				font.letterSpacing: 1
+			}
+
+			RowLayout {
+				id: secRow
+				Layout.fillWidth: true
+				spacing: 6
+			}
 		}
 	}
 

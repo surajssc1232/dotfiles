@@ -95,8 +95,11 @@ PanelWindow {
 			}
 			const p = root.anchorItem.mapToItem(null, 0, 0);
 			const centred = root.originX + p.x + (root.anchorItem.width - width) / 2;
+			// A host can name the line menus sit on (the island: just above
+			// its resting pill, since it folds away as a menu opens).
 			if (root.upward)
-				anchoredBottom = Math.round(root.host.originY + p.y - Config.barMargin - 4);
+				anchoredBottom = Math.round(root.host.popupBottom
+					?? root.host.originY + p.y - Config.barMargin - 4);
 			anchoredX = Math.round(Math.max(Config.barMargin,
 				Math.min(centred, root.width - width - Config.barMargin)));
 		}
@@ -128,6 +131,11 @@ PanelWindow {
 		}
 	}
 	// The layer is not sized yet at the moment it opens, so place again once it is.
-	onOpenChanged: if (open) container.place()
+	onOpenChanged: {
+		if (open) container.place();
+		// Lets the host react: the island closes its dashboard so the menu
+		// has the screen to itself.
+		if (root.host?.popupOpened) root.host.popupOpened(open);
+	}
 	onWidthChanged: if (open) container.place()
 }
