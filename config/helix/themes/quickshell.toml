@@ -70,13 +70,13 @@
 "diagnostic.hint" = { underline = { color = "dim", style = "curl" } }
 
 [palette]
-bg = "#192330"
-bgAlt = "#212e3f"
-border = "#29394f"
-fg = "#cdcecf"
-dim = "#71839b"
-accent = "#719cd6"
-green = "#81b29a"
-yellow = "#dbc074"
-red = "#c94f6d"
-blue = "#63cdcf"
+bg = "#272822"
+bgAlt = "#3e3d32"
+border = "#49483e"
+fg = "#f8f8f2"
+dim = "#75715e"
+accent = "#a6e22e"
+green = "#a6e22e"
+yellow = "#e6db74"
+red = "#f92672"
+blue = "#66d9ef"
