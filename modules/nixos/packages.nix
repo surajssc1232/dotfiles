@@ -17,7 +17,6 @@
       })
       foot
       nushell
-      steam
       google-chrome
       uv
       (writeShellApplication {

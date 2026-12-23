@@ -14,6 +14,15 @@ in
     memoryPercent = 100;
   };
 
+  # Tuned for swap that is compressed RAM and not a disk: move idle memory
+  # there early, a page at a time, and keep more free for sudden demand.
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
+    "vm.watermark_boost_factor" = 0;
+    "vm.watermark_scale_factor" = 125;
+  };
+
   hardware = {
     xpadneo.enable = true;
     graphics = {

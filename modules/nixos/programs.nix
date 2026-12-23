@@ -109,7 +109,6 @@
         bind -n M-x kill-pane
       '';
     };
-    gamemode.enable = true;
     niri.enable = true;
     zoxide = {
       enable = true;

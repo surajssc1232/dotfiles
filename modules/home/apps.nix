@@ -15,6 +15,11 @@
         "x-scheme-handler/unknown"  = [ "helium.desktop" ];
         "text/html"                 = [ "helium.desktop" ];
         "application/xhtml+xml"     = [ "helium.desktop" ];
+        # Windows programs, with their runtimes: see nixos/gaming.nix.
+        "application/x-msdownload"                      = [ "play.desktop" ];
+        "application/vnd.microsoft.portable-executable" = [ "play.desktop" ];
+        "application/x-ms-dos-executable"               = [ "play.desktop" ];
+        "application/x-msi"                             = [ "play.desktop" ];
         "video/mp4"                 = [ "mpv.desktop" ];
         "video/x-matroska"          = [ "mpv.desktop" ];
         "video/webm"                = [ "mpv.desktop" ];

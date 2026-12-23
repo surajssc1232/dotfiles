@@ -15,6 +15,7 @@ in
     (import ./nix.nix dotsInputs)
     ./boot.nix
     ./desktop.nix
+    ./gaming.nix
     ./hardware.nix
     ./keyboard.nix
     ./programs.nix
@@ -59,7 +60,12 @@ in
 
     users.defaultUserShell = pkgs.fish;
 
-    virtualisation.docker.enable = true;
+    virtualisation.docker = {
+      enable = true;
+      # Started by the first docker command instead of at boot: about 130 MB
+      # that is otherwise spent on nothing.
+      enableOnBoot = false;
+    };
 
     documentation = {
       enable = true;
