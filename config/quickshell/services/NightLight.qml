@@ -35,6 +35,45 @@ Singleton {
 	// this to tell the respawn from a crash.
 	property bool respawning: false
 
+	// On from sunset to sunrise, by the weather's times for where you are
+	// (19:00 and 07:00 until it has some). It acts only when day turns to
+	// night or back, so switching by hand holds until the next of those.
+	property bool auto: false
+	property bool ready: false
+
+	function minutes(hhmm: string, fallback: int): int {
+		const m = (hhmm ?? "").match(/^(\d+):(\d+)$/);
+		return m ? parseInt(m[1]) * 60 + parseInt(m[2]) : fallback;
+	}
+
+	readonly property bool night: {
+		const t = clock.hours * 60 + clock.minutes;
+		return t >= root.minutes(Weather.sunset, 1140) || t < root.minutes(Weather.sunrise, 420);
+	}
+
+	onNightChanged: if (root.auto && root.ready) root.setEnabled(root.night)
+
+	function setAuto(on: bool) {
+		root.auto = on;
+		Persist.set("nightAuto", on);
+		if (on) root.setEnabled(root.night);
+	}
+
+	SystemClock {
+		id: clock
+		precision: SystemClock.Minutes
+	}
+
+	IpcHandler {
+		target: "nightlight"
+
+		function toggle(): void { root.toggle(); }
+		function auto(): void { root.setAuto(!root.auto); }
+		function state(): string {
+			return (root.enabled ? "on" : "off") + (root.auto ? ", automatic" : "");
+		}
+	}
+
 	function clamped(kelvin: real): int {
 		const bounded = Math.max(Config.nightTempMin, Math.min(Config.nightTempMax, kelvin));
 		return Math.round(bounded / 100) * 100;
@@ -121,6 +160,8 @@ Singleton {
 	// "on" goes through exactly one code path.
 	Component.onCompleted: {
 		root.temperature = root.clamped(Persist.get("nightTemp", Config.nightTemp));
-		root.setEnabled(Persist.get("nightLight", false));
+		root.auto = Persist.get("nightAuto", false);
+		root.setEnabled(root.auto ? root.night : Persist.get("nightLight", false));
+		root.ready = true;
 	}
 }

@@ -332,6 +332,9 @@ Singleton {
 		mixer: "\uf1de",       // sliders
 		pin: "\uf08d",
 		timer: "\uf017",       // clock
+		todo: "\uf0ae",        // tasks
+		eyedropper: "\uf1fb",
+		swap: "\uf0ec",        // exchange
 		emoji: "\uf118",       // smile
 		cloud: "\uf0c2",
 		wind: "\ue34b",        // nf-weather-strong_wind

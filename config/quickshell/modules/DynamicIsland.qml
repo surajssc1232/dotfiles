@@ -1896,6 +1896,60 @@ PanelWindow {
 				}
 			}
 
+			// To-dos: the next one, with a button to tick it off. Opens the
+			// launcher's list of them.
+			Card {
+				id: todoCard
+				readonly property var next: Reminders.open[0] ?? null
+
+				Layout.fillWidth: true
+				Layout.preferredHeight: 52
+				clickable: true
+				onClicked: {
+					Island.expanded = false;
+					Launcher.show("*");
+				}
+
+				RowLayout {
+					anchors.fill: parent
+					anchors.margins: 10
+					spacing: 10
+
+					Badge { icon: Config.icons.todo; tint: Config.green }
+
+					Column {
+						Layout.fillWidth: true
+						Layout.minimumWidth: 0
+
+						Label {
+							width: parent.width
+							text: todoCard.next?.text ?? "Nothing to do"
+							textFormat: Text.PlainText
+							font.pixelSize: Config.fontSize - 1
+							elide: Text.ElideRight
+						}
+
+						Label {
+							width: parent.width
+							text: !todoCard.next ? "Click to add a to-do or reminder"
+								: [Reminders.when(todoCard.next.at),
+									Reminders.open.length > 1 ? "+" + (Reminders.open.length - 1) + " more" : ""]
+									.filter(s => s).join("  ·  ") || "To-do"
+							color: Config.fgDim
+							font.pixelSize: Config.fontSize - 3
+							elide: Text.ElideRight
+						}
+					}
+
+					Round {
+						visible: todoCard.next !== null
+						icon: Config.icons.check
+						size: 28
+						onClicked: Reminders.toggle(todoCard.next.id)
+					}
+				}
+			}
+
 			// Latest notification.
 			Card {
 				Layout.fillWidth: true
@@ -2073,9 +2127,16 @@ PanelWindow {
 
 				Toggle {
 					icon: Config.icons.nightLight
-					text: NightLight.enabled ? NightLight.temperature + "K" : "Night"
+					text: (NightLight.auto ? "Auto " : "")
+						+ (NightLight.enabled ? NightLight.temperature + "K" : NightLight.auto ? "off" : "Night")
 					on: NightLight.enabled
 					onClicked: NightLight.toggle()
+
+					// Right-click: on from sunset to sunrise by itself.
+					TapHandler {
+						acceptedButtons: Qt.RightButton
+						onTapped: NightLight.setAuto(!NightLight.auto)
+					}
 				}
 
 				// ---- system ----

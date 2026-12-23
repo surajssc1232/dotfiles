@@ -66,6 +66,31 @@ Singleton {
 			run: () => NightLight.toggle()
 		}),
 		({
+			id: "night-auto",
+			name: NightLight.auto ? "Stop automatic night light" : "Automatic night light",
+			detail: "On from sunset to sunrise", keywords: "schedule",
+			glyph: Config.icons.nightLight,
+			run: () => NightLight.setAuto(!NightLight.auto)
+		}),
+		({
+			id: "pick-colour", name: "Pick a colour", detail: "Click anywhere; its hex code is copied",
+			keywords: "color picker eyedropper hex",
+			glyph: Config.icons.eyedropper,
+			run: () => root.spawn([Quickshell.shellPath("scripts/pick-color.sh")])
+		}),
+		({
+			id: "awake", name: Island.caffeine ? "Let the screen sleep again" : "Keep the screen awake",
+			detail: "Same as the island's Awake tile", keywords: "caffeine idle inhibit",
+			glyph: Config.icons.display,
+			run: () => Island.caffeine = !Island.caffeine
+		}),
+		({
+			id: "pomodoro", name: Island.pomodoro ? "Stop focus rounds" : "Start focus rounds",
+			detail: "25 minutes on, 5 off", keywords: "pomodoro timer",
+			glyph: Config.icons.timer,
+			run: () => Island.pomodoro ? Island.timerReset() : Island.pomodoroStart()
+		}),
+		({
 			id: "dnd",
 			name: Notifs.dnd ? "Turn do not disturb off" : "Turn do not disturb on",
 			detail: Notifs.dnd ? "Notifications are silenced" : "Silence notifications",

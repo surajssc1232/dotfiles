@@ -349,6 +349,8 @@ Singleton {
 		return (h > 0 ? h + ":" + pad(m) : "" + m) + ":" + pad(s) + "." + tenth;
 	}
 
+	function ring() { chime.running = true; }
+
 	Process {
 		id: chime
 		command: ["pw-play", "/run/current-system/sw/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"]

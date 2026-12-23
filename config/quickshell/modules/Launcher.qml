@@ -1097,14 +1097,15 @@ PanelWindow {
 							? Config.icons.dot + "   \u2190\u2192 adjust   "
 								+ (Launcher.selected.control !== "brightness"
 									? Config.icons.dot + "   Enter mute   " : "")
-							: Config.icons.dot + "   Enter open   ")
+							: Config.icons.dot + (Launcher.mode === "todo" ? "   Enter add or tick off   "
+								: Launcher.mode === "proc" ? "   Enter end   " : "   Enter open   "))
 						+ (Launcher.selected?.kind === "file"
 							? Config.icons.dot + "   ^Enter show in folder   \u21e7Enter copy path   ^T terminal   " : "")
 						+ (Launcher.selected?.kind === "app"
 							? Config.icons.dot + "   ^D " + (Desktop.has(Launcher.selected.entry?.id ?? "") ? "off desktop" : "to desktop")
 								+ "   right-click more   " : "")
 						+ Config.icons.dot + "   Alt+n jump   "
-						+ (Launcher.mode === "clip" || Launcher.mode === "run"
+						+ (Launcher.mode === "clip" || Launcher.mode === "run" || Launcher.mode === "todo"
 							? Config.icons.dot + "   Del forget   " : "")
 						+ Config.icons.dot + "   Esc close   "
 						+ Config.icons.dot + "   ? modes"

@@ -22,6 +22,7 @@ ShellRoot {
 		// would never run at all, silently.
 		Services.BatteryAlert.check();
 		Services.Units.refresh();
+		Services.Reminders.start();
 
 		// Weather is built on first use like every other singleton, and the
 		// bar pill is its only user. Naming it here means it starts fetching

@@ -39,6 +39,8 @@ Singleton {
 		if (q.startsWith("%")) return "unit";
 		if (q.startsWith("&")) return "bt";
 		if (q.startsWith("+")) return "controls";
+		if (q.startsWith("*")) return "todo";
+		if (q.startsWith("#")) return "proc";
 		if (q.startsWith("?")) return "help";
 		return "app";
 	}
@@ -51,7 +53,8 @@ Singleton {
 		app: "Applications", run: "Run", calc: "Calculator",
 		window: "Windows", command: "Commands", clip: "Clipboard",
 		file: "Files", emoji: "Emoji", unit: "Failed units",
-		bt: "Bluetooth", controls: "Controls", help: "Modes"
+		bt: "Bluetooth", controls: "Controls", help: "Modes",
+		todo: "To-dos", proc: "Processes"
 	})
 
 	readonly property var modeIcon: ({
@@ -60,7 +63,8 @@ Singleton {
 		command: Config.icons.settings, clip: Config.icons.clipboard,
 		file: Config.icons.inbox, emoji: Config.icons.emoji,
 		unit: Config.icons.settings, bt: Config.icons.bluetooth,
-		controls: Config.icons.mixer, help: Config.icons.question
+		controls: Config.icons.mixer, help: Config.icons.question,
+		todo: Config.icons.todo, proc: Config.icons.cpu
 	})
 
 	readonly property var modePlaceholder: ({
@@ -69,13 +73,14 @@ Singleton {
 		command: "Shell commands", clip: "Clipboard history",
 		file: "Find a file under ~", emoji: "Search emoji by name",
 		unit: "Failed systemd units", bt: "Device, or on / off / scan",
-		controls: "Volume, mic and brightness", help: "Modes"
+		controls: "Volume, mic and brightness", help: "Modes",
+		todo: "buy milk · call mum 5pm · in 20m check the oven", proc: "Process to end"
 	})
 
 	// What the delegate should highlight in each row. Only the modes that
 	// actually match against the row's name have anything to mark up.
 	readonly property string highlightTerm:
-		["app", "command", "clip", "file", "run", "emoji", "unit", "bt", "controls"]
+		["app", "command", "clip", "file", "run", "emoji", "unit", "bt", "controls", "proc"]
 			.indexOf(root.mode) !== -1
 			? root.term.toLowerCase() : ""
 
@@ -90,6 +95,12 @@ Singleton {
 		target: FileSearch
 		property: "query"
 		value: root.mode === "file" ? root.term : ""
+	}
+
+	Binding {
+		target: Procs
+		property: "active"
+		value: root.open && root.mode === "proc"
 	}
 
 	// ---- catalogue ----
@@ -337,6 +348,8 @@ Singleton {
 		if (root.mode === "emoji") return root.emojiRows(needle);
 		if (root.mode === "unit") return root.unitRows(needle);
 		if (root.mode === "bt") return root.btRows(needle);
+		if (root.mode === "todo") return root.todoRows(root.term);
+		if (root.mode === "proc") return root.procRows(needle);
 		if (root.mode === "controls") return root.sliderCatalog
 			.filter(r => !needle || root.score(r, needle) >= 0);
 
@@ -365,6 +378,9 @@ Singleton {
 			const value = root.calc(root.term);
 			if (value !== null) rows.unshift(root.calcRows(root.term)[0]);
 		}
+
+		rows.unshift(...root.convertRows(root.term));
+		rows.unshift(...root.phraseRows(root.term));
 
 		// Never a dead end: if nothing here matches, the thing you typed is
 		// probably somewhere else.
@@ -445,8 +461,90 @@ Singleton {
 			{ kind: "help", key: "?bt", name: "Bluetooth", detail: "& prefix",
 			  glyph: Config.icons.bluetooth, iconName: "", prefix: "&" },
 			{ kind: "help", key: "?controls", name: "Volume, mic and brightness", detail: "+ prefix",
-			  glyph: Config.icons.mixer, iconName: "", prefix: "+" }
+			  glyph: Config.icons.mixer, iconName: "", prefix: "+" },
+			{ kind: "help", key: "?todo", name: "To-dos and reminders", detail: "* prefix",
+			  glyph: Config.icons.todo, iconName: "", prefix: "*" },
+			{ kind: "help", key: "?proc", name: "End a process", detail: "# prefix",
+			  glyph: Config.icons.cpu, iconName: "", prefix: "#" }
 		];
+	}
+
+	// ---- to-dos, timers, conversions, processes ----
+
+	function addRow(typed: string): var {
+		const p = Reminders.parse(typed, Date.now());
+		return {
+			kind: "todoAdd", key: "todo:add", name: p.text || "Reminder",
+			detail: p.at ? "Enter adds a reminder for "
+				+ Qt.formatDateTime(new Date(p.at), "ddd d MMM, hh:mm") : "Enter adds this to your to-dos",
+			iconName: "", glyph: p.at ? Config.icons.bell : Config.icons.plus, text: typed
+		};
+	}
+
+	function todoRows(typed: string): var {
+		const rows = typed ? [root.addRow(typed)] : [];
+		const needle = typed.toLowerCase();
+		for (const i of Reminders.open.concat(Reminders.finished)) {
+			if (needle && i.text.toLowerCase().indexOf(needle) === -1) continue;
+			rows.push({
+				kind: "todo", key: "todo:" + i.id, id: i.id, name: i.text,
+				detail: i.done ? "Done · enter brings it back · del removes"
+					: (i.at ? Reminders.when(i.at) + " · " : "") + "enter ticks it off · del removes",
+				iconName: "", glyph: i.done ? Config.icons.check : i.at ? Config.icons.bell : Config.icons.todo
+			});
+		}
+		if (rows.length === 0) rows.push({
+			kind: "info", key: "todo:none", name: "Nothing to do",
+			detail: "Type something, with a time if you want reminding", iconName: "", glyph: Config.icons.check
+		});
+		return rows;
+	}
+
+	// Whole phrases a plain search understands. Kept off the web: see isLocal.
+	function isLocal(typed: string): bool {
+		return /^(todo|remind(\s+me)?|timer)\s/i.test(typed + " ");
+	}
+
+	function phraseRows(typed: string): var {
+		if (/^(todo|remind(\s+me)?)\s+\S/i.test(typed)) return [root.addRow(typed)];
+		const m = typed.match(/^timer\s+(.+)$/i);
+		// A bare number is minutes.
+		const ms = m ? Reminders.duration(/^\d+$/.test(m[1]) ? m[1] + "m" : m[1]) : 0;
+		return ms > 0 && ms < 86400000 ? [{
+			kind: "timer", key: "timer", name: Island.format(ms) + " timer",
+			detail: "Enter starts it on the island", iconName: "", glyph: Config.icons.timer, ms: ms
+		}] : [];
+	}
+
+	function convertRows(typed: string): var {
+		const c = Convert.convert(typed);
+		return c ? [{
+			kind: "calc", key: "convert", name: root.formatNumber(c.value) + " " + c.unit,
+			detail: "Enter copies the number", iconName: "", glyph: Config.icons.swap, value: c.value
+		}] : [];
+	}
+
+	function procRows(needle: string): var {
+		const rows = [];
+		for (const p of Procs.list) {
+			if (needle && (p.name + " " + p.args).toLowerCase().indexOf(needle) === -1 && String(p.pid) !== needle) continue;
+			const key = "proc:" + p.pid;
+			rows.push({
+				kind: "proc", key: key, pid: p.pid, name: p.name,
+				detail: root.confirmKey === key ? "press enter again to end it"
+					: root.confirmKey === "force:" + key ? "press del again to force it to stop"
+					: Math.round(p.kb / 1024) + " MB · " + p.cpu + "% CPU · " + p.pid + " · enter ends, del forces"
+						// A script runs under its interpreter's name; say which.
+						+ (/^(bash|sh|fish|python|node|coreutils|MainThread)/.test(p.name) ? " · " + p.args : ""),
+				iconName: "", glyph: Config.icons.cpu
+			});
+			if (rows.length === 60) break;
+		}
+		if (rows.length === 0) rows.push({
+			kind: "info", key: "proc:none", name: needle ? "Nothing running by that name" : "Reading…",
+			detail: "Only your own processes are listed", iconName: "", glyph: Config.icons.cpu
+		});
+		return rows;
 	}
 
 	// The ! mode searches the same commands as a plain search, plus the ones
@@ -858,7 +956,7 @@ Singleton {
 		root.webTop = null;
 		root.webFix = "";
 		root.webFixTerm = "";
-		if (root.mode === "app" && root.term.length >= 3) webTimer.restart();
+		if (root.mode === "app" && root.term.length >= 3 && !root.isLocal(root.term)) webTimer.restart();
 		else webTimer.stop();
 	}
 
@@ -866,7 +964,7 @@ Singleton {
 	// only when it happened to be on top while typing.
 	onSelectedChanged: {
 		if (root.selected?.key === "web" && root.webInfo === null
-				&& root.mode === "app" && root.term.length >= 3 && !webTimer.running)
+				&& root.mode === "app" && root.term.length >= 3 && !webTimer.running && !root.isLocal(root.term))
 			webTimer.restart();
 	}
 
@@ -1304,6 +1402,9 @@ Singleton {
 	function calcRows(expr: string): var {
 		if (!expr) return [];
 
+		const converted = root.convertRows(expr);
+		if (converted.length) return converted;
+
 		const value = root.calc(expr);
 		if (value === null)
 			return [{ kind: "calcError", key: "calc", name: "…", iconName: "",
@@ -1627,6 +1728,33 @@ Singleton {
 			return;
 		}
 
+		// Both stay open, for the next one.
+		if (row.kind === "todoAdd") {
+			Reminders.add(row.text);
+			root.query = "*";
+			root.index = 0;
+			return;
+		}
+
+		if (row.kind === "todo") {
+			Reminders.toggle(row.id);
+			return;
+		}
+
+		if (row.kind === "proc") {
+			if (root.confirmKey !== row.key) { root.confirmKey = row.key; return; }
+			root.confirmKey = "";
+			Procs.end(row.pid, false);
+			return;
+		}
+
+		if (row.kind === "timer") {
+			Island.pomodoro = false;
+			Island.timerStart(row.ms);
+			root.close();
+			return;
+		}
+
 		if (row.kind === "unit") {
 			Units.restart(row.entry);
 			root.close();
@@ -1739,6 +1867,12 @@ Singleton {
 
 		if (row.kind === "clip") Clipboard.remove(row.text);
 		else if (row.kind === "clipImage") Clipboard.removeImage(row.path);
+		else if (row.kind === "todo") Reminders.remove(row.id);
+		else if (row.kind === "proc") {
+			const armed = "force:" + row.key;
+			if (root.confirmKey === armed) Procs.end(row.pid, true);
+			root.confirmKey = root.confirmKey === armed ? "" : armed;
+		}
 		else if (row.kind === "unit") Units.journal(row.entry);
 		else if (row.kind === "bt" && Bt.isKnown(row.device)) {
 			if (root.btForgetArmed === row.device.address) {
