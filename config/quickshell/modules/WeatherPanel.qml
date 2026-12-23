@@ -16,6 +16,13 @@ Item {
 	property bool editing: false
 	readonly property bool wantsKeyboard: root.editing
 
+	// Closed one way or another: nothing half-typed or half-searched is left.
+	onEditingChanged: if (!root.editing) {
+		field.text = "";
+		lookup.stop();
+		Weather.search("");
+	}
+
 	readonly property int hoursShown: 8
 
 	// Worked out from the panel's own width rather than left to fillWidth,

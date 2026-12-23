@@ -103,7 +103,7 @@ Singleton {
 			const critical = head.urgency === NotificationUrgency.Critical;
 			const asked = head.expireTimeout > 0 ? head.expireTimeout : 0;
 			root.announce("notification", "", head.summary || head.appName || "Notification",
-				head.summary ? (head.body ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ") : "",
+				head.summary ? Notifs.plain(head.body ?? "").replace(/\s+/g, " ") : "",
 				critical ? 0 : Math.max(4500, Math.min(asked, 10000)));
 
 			// Off the toast list straight away: nothing else draws it, and
@@ -114,7 +114,7 @@ Singleton {
 			let image = head.image ?? "";
 			if (image.startsWith("image://icon/")) {
 				const name = image.substring(13);
-				image = name.startsWith("/") ? "file://" + name
+				image = name.startsWith("/") ? Config.fileUrl(name)
 					: name.startsWith("file://") ? name : Quickshell.iconPath(name, true);
 			}
 			if (!image && head.appIcon) image = Quickshell.iconPath(head.appIcon, true);
@@ -238,7 +238,8 @@ Singleton {
 			root.timerLeft = Math.max(0, root.timerEnd - Date.now());
 			root.timerRunning = false;
 		} else if (root.timerLeft > 0) {
-			root.timerEnd = Date.now() + root.timerLeft;
+			root.now = Date.now();
+			root.timerEnd = root.now + root.timerLeft;
 			root.timerRunning = true;
 		}
 	}

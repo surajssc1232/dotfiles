@@ -23,10 +23,18 @@ sudo -v || exit 1
 
 printf '@qs start %s %s\n' "$(date +%s)" "$action" > "$log"
 
+# However this ends (Ctrl-C and a closed terminal included) the log has to say
+# so, or the island shows a rebuild running for ever.
+finish() {
+	code=$?
+	gen=$(readlink /nix/var/nix/profiles/system | tr -cd '0-9')
+	printf '@qs end %s %s %s\n' "$code" "$(date +%s)" "$gen" >> "$log"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
+
 sudo nixos-rebuild "$action" --flake "$flake" --log-format internal-json -v "$@" 2>&1 \
 	| tee -a "$log" | python3 -u "$here/rebuild-pretty.py"
-code=${PIPESTATUS[0]}
-
-gen=$(readlink /nix/var/nix/profiles/system | tr -cd '0-9')
-printf '@qs end %s %s %s\n' "$code" "$(date +%s)" "$gen" >> "$log"
-exit "$code"
+exit "${PIPESTATUS[0]}"

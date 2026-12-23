@@ -106,6 +106,8 @@ Singleton {
 	property bool searching: false
 
 	property string pendingQuery: ""
+	// What the lookup under way is for; empty once nobody wants its answer.
+	property string askedFor: ""
 
 	// The Nerd Font weather set rather than the Font Awesome one: a sun drawn
 	// at icon weight reads as a gear at any size worth putting in a bar.
@@ -201,6 +203,7 @@ Singleton {
 		if (term.length < 2) {
 			root.places = [];
 			root.pendingQuery = "";
+			root.askedFor = "";
 			root.searching = false;
 			return;
 		}
@@ -208,11 +211,13 @@ Singleton {
 		// One process, so a fast typist queues rather than losing results.
 		if (geocoder.running) {
 			root.pendingQuery = term;
+			root.searching = true;
 			return;
 		}
 
 		root.searching = true;
 		root.pendingQuery = "";
+		root.askedFor = term;
 		geocoder.command = ["curl", "-sS", "--max-time", "10",
 			"https://geocoding-api.open-meteo.com/v1/search"
 				+ "?count=6&language=en&format=json&name=" + encodeURIComponent(term)];
@@ -226,8 +231,10 @@ Singleton {
 		root.longitude = place.lon;
 		root.place = place.label;
 		root.manual = true;
-		root.places = [];
+		root.search("");
 		root.valid = false;
+		root.airValid = false;
+		root.airDays = [];
 		root.error = "";
 
 		Persist.set("weatherLat", root.latitude);
@@ -245,7 +252,9 @@ Singleton {
 		root.longitude = 0;
 		root.place = "";
 		root.valid = false;
-		root.places = [];
+		root.airValid = false;
+		root.airDays = [];
+		root.search("");
 
 		Persist.set("weatherManual", false);
 		Persist.set("weatherLat", 0);
@@ -282,6 +291,7 @@ Singleton {
 
 		stdout: StdioCollector {
 			onStreamFinished: {
+				if (!root.askedFor) return;
 				try {
 					const data = JSON.parse(text);
 					const found = [];
@@ -318,6 +328,8 @@ Singleton {
 
 		stdout: StdioCollector {
 			onStreamFinished: {
+				// A place was picked by hand while this was asking.
+				if (root.manual) return;
 				try {
 					const data = JSON.parse(text);
 					if (!data.latitude || !data.longitude) throw new Error("no coordinates");

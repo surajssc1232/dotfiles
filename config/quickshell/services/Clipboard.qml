@@ -248,10 +248,14 @@ Singleton {
 		if (Config.screenshotPreview) root.announceImage(path.trim());
 
 		// Whatever fell off the end is now unreferenced.
+		// Pinned ones are kept however old they are.
 		prune.command = ["sh", "-c",
-			'cd "$1" 2>/dev/null || exit 0; '
-			+ 'ls -1t *.png 2>/dev/null | tail -n +$(( $2 + 1 )) | xargs -r rm -f --',
-			"sh", root.imageDir, String(Config.clipboardImageLimit)];
+			'cd "$1" 2>/dev/null || exit 0; max=$2; shift 2; i=0; '
+			+ 'ls -1t *.png 2>/dev/null | while IFS= read -r f; do '
+			+ 'for keep in "$@"; do [ "$keep" = "$f" ] && continue 2; done; '
+			+ 'i=$((i+1)); [ "$i" -gt "$max" ] && rm -f -- "$f"; done; true',
+			"sh", root.imageDir, String(Config.clipboardImageLimit)]
+			.concat(root.pinned.filter(e => e.kind === "image").map(e => e.path.split("/").pop()));
 		prune.running = true;
 	}
 
@@ -277,6 +281,8 @@ Singleton {
 	function removeImage(path: string) {
 		root.images = root.images.filter(i => i.path !== path);
 		imageStore.setText(JSON.stringify(root.images));
+		// Out of the history, but a pin still shows it.
+		if (root.pinned.some(e => e.kind === "image" && e.path === path)) return;
 		Quickshell.execDetached({ command: ["rm", "-f", "--", path] });
 	}
 
@@ -289,13 +295,6 @@ Singleton {
 	function remove(text: string) {
 		root.entries = root.entries.filter(e => e !== text);
 		saveDelay.restart();
-	}
-
-	function clear() {
-		root.entries = [];
-		root.textTimes = ({});
-		store.setText("[]");
-		timeStore.setText("{}");
 	}
 
 	// The watcher fires once per copy. `--list-types` is checked first so

@@ -604,6 +604,13 @@ PanelWindow {
 	}
 
 	Binding {
+		target: MonitorBrightness
+		property: "active"
+		value: true
+		when: Island.expanded && Island.page === "controls"
+	}
+
+	Binding {
 		target: Power
 		property: "active"
 		value: true
@@ -625,6 +632,8 @@ PanelWindow {
 	FileView {
 		id: uptimeFile
 		path: "/proc/uptime"
+		// reload() is asynchronous otherwise, and text() still the old reading.
+		blockLoading: true
 		printErrors: false
 	}
 

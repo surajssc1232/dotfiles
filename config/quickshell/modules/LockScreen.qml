@@ -27,9 +27,7 @@ WlSessionLock {
 
 		readonly property bool prompting: Lock.prompting
 
-		readonly property string picture: Wallpaper.lockEffective
-			? "file://" + Wallpaper.lockEffective
-			: ""
+		readonly property string picture: Config.fileUrl(Wallpaper.lockEffective)
 
 		SystemClock {
 			id: clock
@@ -571,7 +569,7 @@ WlSessionLock {
 						Layout.leftMargin: 12
 						Layout.minimumWidth: 0
 
-						text: (entry.notif?.body ?? "").replace(/<[^>]*>/g, "").trim()
+						text: Notifs.plain(entry.notif?.body ?? "")
 						visible: text.length > 0
 						color: Config.fgDim
 						font.pixelSize: Config.fontSize - 3

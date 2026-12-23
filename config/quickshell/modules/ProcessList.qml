@@ -31,6 +31,10 @@ Item {
 
 	onActiveChanged: if (active) refresh()
 
+	// The order was changed while a scan was running: go again after it.
+	property bool stale: false
+	onSortKeyChanged: if (scanner.running) root.stale = true
+
 	function refresh() {
 		if (!scanner.running) scanner.running = true;
 	}
@@ -53,6 +57,12 @@ Item {
 				}
 				root.processes = out;
 			}
+		}
+
+		onExited: {
+			if (!root.stale) return;
+			root.stale = false;
+			root.refresh();
 		}
 	}
 

@@ -12,6 +12,12 @@ Singleton {
 	property string themeId: Themes.fallbackId
 	readonly property var theme: Themes.get(themeId)
 
+	// A path as a file:// URL. Bare concatenation breaks on names holding a
+	// #, ? or %, which a URL reads as something other than a name.
+	function fileUrl(path: string): string {
+		return path ? "file://" + path.split("/").map(encodeURIComponent).join("/") : "";
+	}
+
 	function setTheme(id: string) {
 		if (root.themeId === id) return;
 		root.themeId = id;

@@ -32,15 +32,17 @@ Singleton {
 	readonly property bool connected: activeSsid !== ""
 	readonly property bool busy: busySsid !== ""
 
-	readonly property string device: "wlo1"
-
 	function isSaved(ssid: string): bool {
 		return savedNames.indexOf(ssid) !== -1;
 	}
 
 	// ---- actions ----
+	//
+	// One at a time: a second one started mid-way would be reported against
+	// the wrong network.
 
 	function connectTo(ssid: string, password: string) {
+		if (root.busy) return;
 		root.clearError();
 		root.busySsid = ssid;
 		// The password goes through the environment rather than argv:
@@ -50,6 +52,7 @@ Singleton {
 	}
 
 	function activate(ssid: string) {
+		if (root.busy) return;
 		root.clearError();
 		root.busySsid = ssid;
 		worker.environment = ({});
@@ -61,7 +64,7 @@ Singleton {
 	}
 
 	function disconnect() {
-		if (!root.connected) return;
+		if (!root.connected || root.busy) return;
 		root.clearError();
 		root.busySsid = root.activeSsid;
 		worker.environment = ({});
@@ -69,6 +72,7 @@ Singleton {
 	}
 
 	function forget(ssid: string) {
+		if (root.busy) return;
 		root.clearError();
 		root.busySsid = ssid;
 		worker.environment = ({});
@@ -185,6 +189,9 @@ Singleton {
 						names.push(root.unquote(m[2]));
 				}
 				root.savedNames = names;
+				// The list may have been read before this was known.
+				root.networks = root.networks.map(n =>
+					Object.assign({}, n, { saved: root.isSaved(n.ssid) }));
 			}
 		}
 	}

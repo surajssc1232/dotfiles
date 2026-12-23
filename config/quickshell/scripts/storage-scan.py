@@ -73,7 +73,20 @@ seen_inodes = set()   # hard-linked files are counted once, as du does
 results = []
 
 
+def printable(text):
+    """Whether the text survives a tab-separated line of UTF-8."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return not any(c in text for c in "\t\n\r")
+
+
 def emit(kind, size, mtime, path):
+    # A name that cannot be passed on intact is left out: the panel deletes by
+    # what it is told, and must not be told something else.
+    if not printable(path):
+        return
     line = "%s\t%d\t%d\t%s" % (kind, size, int(mtime), path)
     with lock:
         results.append(line)
@@ -84,6 +97,19 @@ def emit(kind, size, mtime, path):
 def is_junk(name):
     return (name in JUNK_NAMES or name.endswith(JUNK_SUFFIX)
             or (name.startswith("core.") and name[5:].isdigit()))
+
+
+def look(e, s, search, large):
+    """Emits one entry that is not a directory, if it is worth listing."""
+    if stat.S_ISLNK(s.st_mode):
+        if search and not e.name.startswith("Singleton") \
+                and not os.path.exists(e.path):
+            emit("broken", 0, s.st_mtime, e.path)
+    elif stat.S_ISREG(s.st_mode):
+        if large and s.st_size >= LARGE:
+            emit("large", s.st_blocks * 512, s.st_mtime, e.path)
+        elif search and is_junk(e.name):
+            emit("junk", s.st_blocks * 512, s.st_mtime, e.path)
 
 
 def walk(path, st, depth, search, large):
@@ -120,21 +146,8 @@ def walk(path, st, depth, search, large):
                         continue
                     seen_inodes.add(key)
 
-            size = s.st_blocks * 512
-            total += size
-
-            if stat.S_ISLNK(mode):
-                if search and not e.name.startswith("Singleton") \
-                        and not os.path.exists(e.path):
-                    emit("broken", 0, s.st_mtime, e.path)
-                continue
-
-            if not stat.S_ISREG(mode):
-                continue
-            if large and s.st_size >= LARGE:
-                emit("large", size, s.st_mtime, e.path)
-            elif search and is_junk(e.name):
-                emit("junk", size, s.st_mtime, e.path)
+            total += s.st_blocks * 512
+            look(e, s, search, large)
 
     for p, name, s in subdirs:
         total += child(p, name, s, depth + 1, search, large, path)
@@ -189,7 +202,9 @@ def main():
             s = e.stat(follow_symlinks=False)
         except OSError:
             continue
-        if stat.S_ISDIR(s.st_mode) and s.st_dev == DEVICE:
+        if not stat.S_ISDIR(s.st_mode):
+            look(e, s, True, True)
+        elif s.st_dev == DEVICE:
             tops.append((e.path, e.name, s))
 
     jobs = []           # (top index, path, name, stat)
@@ -215,15 +230,7 @@ def main():
                             continue
                         seen_inodes.add(key)
                     own += cs.st_blocks * 512
-                    if stat.S_ISLNK(cs.st_mode):
-                        if search and not e.name.startswith("Singleton") \
-                                and not os.path.exists(e.path):
-                            emit("broken", 0, cs.st_mtime, e.path)
-                    elif stat.S_ISREG(cs.st_mode):
-                        if large and cs.st_size >= LARGE:
-                            emit("large", cs.st_blocks * 512, cs.st_mtime, e.path)
-                        elif search and is_junk(e.name):
-                            emit("junk", cs.st_blocks * 512, cs.st_mtime, e.path)
+                    look(e, cs, search, large)
         except OSError:
             pass
         top_own[p] = own
@@ -237,8 +244,10 @@ def main():
     done = [0]
 
     def progress(name):
-        done[0] += 1
+        if not printable(name):
+            name = "…"
         with lock:
+            done[0] += 1
             sys.stdout.write("progress\t%d\t%d\t%s\n" % (done[0], total, name))
             sys.stdout.flush()
 

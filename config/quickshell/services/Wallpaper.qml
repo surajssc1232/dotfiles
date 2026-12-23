@@ -32,7 +32,7 @@ Singleton {
 	FolderListModel {
 		id: folder
 
-		folder: "file://" + root.directory
+		folder: Config.fileUrl(root.directory)
 		nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp"]
 		showDirs: false
 		showHidden: false

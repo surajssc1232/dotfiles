@@ -317,7 +317,7 @@ Item {
 				Image {
 					anchors.fill: parent
 					visible: icon.modelData.image
-					source: icon.modelData.image ? "file://" + icon.modelData.path : ""
+					source: icon.modelData.image ? Config.fileUrl(icon.modelData.path) : ""
 					fillMode: Image.PreserveAspectFit
 					asynchronous: true
 					smooth: true

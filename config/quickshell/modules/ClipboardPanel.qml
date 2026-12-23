@@ -188,7 +188,14 @@ PanelWindow {
 					Keys.onEnterPressed: Clipboard.activate()
 					Keys.onDownPressed: Clipboard.move(1)
 					Keys.onUpPressed: Clipboard.move(-1)
-					Keys.onDeletePressed: Clipboard.removeSelected()
+					// Ctrl+Shift+Delete is deliberately a three-key chord: it
+					// throws away everything that is not pinned. Handled here
+					// because this handler sees Delete before onPressed does.
+					Keys.onDeletePressed: event => {
+						const all = Qt.ControlModifier | Qt.ShiftModifier;
+						if ((event.modifiers & all) === all) Clipboard.clearHistory();
+						else Clipboard.removeSelected();
+					}
 
 					Keys.onPressed: event => {
 						if (!(event.modifiers & Qt.ControlModifier)) return;
@@ -201,14 +208,6 @@ PanelWindow {
 							event.accepted = true;
 						} else if (event.key === Qt.Key_D) {
 							Clipboard.togglePin(Clipboard.selected);
-							event.accepted = true;
-						} else if (event.key === Qt.Key_Delete
-								&& (event.modifiers & Qt.ShiftModifier)) {
-							// Deliberately a three-key chord: this throws away
-							// everything that is not pinned, and the button
-							// that used to do it was one stray click away from
-							// the search field.
-							Clipboard.clearHistory();
 							event.accepted = true;
 						}
 					}
@@ -331,7 +330,7 @@ PanelWindow {
 
 						visible: tile.modelData.kind === "image"
 						source: tile.modelData.kind === "image"
-							? "file://" + tile.modelData.path : ""
+							? Config.fileUrl(tile.modelData.path) : ""
 						fillMode: Image.PreserveAspectFit
 						horizontalAlignment: Image.AlignLeft
 						asynchronous: true

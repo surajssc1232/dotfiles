@@ -48,8 +48,10 @@ Pill {
 		if (!secs || secs <= 0)
 			return root.battery.state === UPowerDeviceState.FullyCharged ? "Full" : "Estimating…";
 
-		const hours = Math.floor(secs / 3600);
-		const mins = Math.round((secs % 3600) / 60);
+		// Rounded as a whole, so 1h 59m 40s is "2h 0m" and not "1h 60m".
+		const total = Math.round(secs / 60);
+		const hours = Math.floor(total / 60);
+		const mins = total % 60;
 		const time = hours > 0 ? hours + "h " + mins + "m" : mins + "m";
 		return time + (root.charging ? " to full" : " left");
 	}
@@ -182,9 +184,11 @@ Pill {
 							}
 
 							Label {
-								text: Math.round(modelData.percentage) + "%"
-								color: modelData.percentage <= 15 ? Config.red
-									: modelData.percentage <= 30 ? Config.yellow
+								readonly property int percent: Math.round(modelData.percentage * 100)
+
+								text: percent + "%"
+								color: percent <= 15 ? Config.red
+									: percent <= 30 ? Config.yellow
 									: Config.fgDim
 								font.pixelSize: Config.fontSize - 2
 							}

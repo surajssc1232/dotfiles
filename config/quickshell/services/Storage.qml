@@ -234,6 +234,14 @@ Singleton {
 	property var pending: []
 	// Paths removed while a scan was running, kept out of its result.
 	property var gone: ({})
+
+	// Removed itself, or inside something that was.
+	function isGone(path: string): bool {
+		for (let p = path; p.length > root.home.length; p = root.parentOf(p))
+			if (root.gone[p]) return true;
+		return false;
+	}
+
 	// Whether the scan in flight fills the list as it goes (nothing to show
 	// before it) or replaces the list once it is done.
 	property bool streaming: false
@@ -294,7 +302,7 @@ Singleton {
 		interval: 250
 		repeat: true
 		running: root.scanning && root.streaming
-		onTriggered: root.items = root.pending.filter(i => !root.gone[i.path])
+		onTriggered: root.items = root.pending.filter(i => !root.isGone(i.path))
 	}
 
 	Process {
@@ -310,10 +318,13 @@ Singleton {
 			onRead: line => root.parseLine(line, root.pending)
 		}
 
-		onExited: {
-			root.items = root.pending.filter(i => !root.gone[i.path]);
+		onExited: code => {
+			// A scan that failed knows less than the last one that did not.
+			if (code === 0) {
+				root.items = root.pending.filter(i => !root.isGone(i.path));
+				root.scannedAt = Date.now() / 1000;
+			}
 			root.pending = [];
-			root.scannedAt = Date.now() / 1000;
 			root.scanning = false;
 			// Drilled into something that is gone or now too small to list.
 			if (root.folder !== root.home && !root.folderItem) root.folder = root.home;
@@ -421,8 +432,9 @@ Singleton {
 				't="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"; mkdir -p "$t/files" "$t/info" && '
 				+ 'n=$(basename "$1"); d="$n"; i=1; '
 				+ 'while [ -e "$t/files/$d" ] || [ -e "$t/info/$d.trashinfo" ]; do d="$n.$i"; i=$((i+1)); done; '
-				+ 'printf "[Trash Info]\\nPath=%s\\nDeletionDate=%s\\n" "$(realpath -- "$1")" "$(date +%Y-%m-%dT%H:%M:%S)" > "$t/info/$d.trashinfo" && '
-				+ 'mv -- "$1" "$t/files/$d"', "sh", item.path];
+				+ 'printf "[Trash Info]\\nPath=%s\\nDeletionDate=%s\\n" "$2" "$(date +%Y-%m-%dT%H:%M:%S)" > "$t/info/$d.trashinfo" && '
+				+ '{ mv -- "$1" "$t/files/$d" || { rm -f -- "$t/info/$d.trashinfo"; false; }; }',
+				"sh", item.path, Config.fileUrl(item.path).slice(7)];
 		} else if (item.kind === "trash") {
 			// The trash is emptied, not deleted, so the folder survives.
 			remover.command = ["sh", "-c",

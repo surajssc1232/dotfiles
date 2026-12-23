@@ -57,6 +57,9 @@ Singleton {
 		// Set before touching the process: onExited uses this to tell a
 		// deliberate stop from a crash.
 		root.enabled = on;
+		// Back on before the last one has gone: its exit is expected, and the
+		// new one follows it.
+		if (on && sunset.running) root.respawning = true;
 		sunset.running = on;
 		Persist.set("nightLight", on);
 	}

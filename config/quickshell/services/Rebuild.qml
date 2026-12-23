@@ -220,7 +220,10 @@ Singleton {
 	// A nixos-rebuild started some other way: no detail, but still shown.
 	Process {
 		id: probe
-		command: ["pgrep", "-f", "nixos-rebuild"]
+		// Anchored to the program itself: a terminal or an editor with the
+		// words "nixos-rebuild" somewhere on its command line is not one.
+		command: ["pgrep", "-f",
+			"^([^ ]*/)?((sudo|bash|sh|python[0-9.]*) (-[^ ]+ )*)?([^ ]*/)?\\.?nixos-rebuild(-ng)?(-wrapped)?( |$)"]
 		onExited: code => root.untracked = code === 0 && !root.running
 	}
 

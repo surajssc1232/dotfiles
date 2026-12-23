@@ -31,6 +31,7 @@ selection-foreground=$bg
 selection-background=$fg
 EOT
 }
+mkdir -p ~/.config/foot ~/.config/niri
 { echo "[colors-dark]"; foot_colors; echo; echo "[colors-light]"; foot_colors; } > ~/.config/foot/theme.ini
 # foot never reloads its config, so recolor open windows by writing OSC
 # sequences to each one's pty (foot's children hold the slave end on stdin).
@@ -52,12 +53,14 @@ done
 # then hit its reload button (or restart) to pick up a new palette. ----
 rgb() { printf '[%d,%d,%d]' "0x${1:0:2}" "0x${1:2:2}" "0x${1:4:2}"; }
 hdir=~/.local/share/helium-theme
+# Each part of an extension's version has to fit in 16 bits.
+now=$(date +%s)
 mkdir -p "$hdir"
 cat > "$hdir/manifest.json" <<EOT
 {
   "manifest_version": 3,
   "name": "Quickshell Theme",
-  "version": "1.$(date +%s)",
+  "version": "1.$((now / 65536)).$((now % 65536))",
   "theme": {
     "colors": {
       "frame": $(rgb "$bg"),

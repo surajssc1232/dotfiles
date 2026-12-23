@@ -143,8 +143,9 @@ Item {
 				onWheel: event => {
 					const max = Math.max(0, grid.contentHeight - grid.height);
 					grid.contentY = Math.max(0, Math.min(max,
-						grid.contentY - event.pixelDelta.y
-						- event.angleDelta.y / 120 * root.cellHeight));
+						// A touchpad reports both; they are the same movement.
+						grid.contentY - (event.pixelDelta.y !== 0 ? event.pixelDelta.y
+							: event.angleDelta.y / 120 * root.cellHeight)));
 				}
 			}
 
@@ -182,7 +183,7 @@ Item {
 						// cost 850 MB for a folder of 30 wallpapers, about what they
 						// come to decoded at full size.
 						source: root.active && root.tileWidth > 0
-							? "file://" + cell.filePath
+							? Config.fileUrl(cell.filePath)
 							: ""
 						fillMode: Image.PreserveAspectCrop
 						// Decoded at roughly twice the cell so it stays sharp,

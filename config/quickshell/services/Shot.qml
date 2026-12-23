@@ -52,6 +52,7 @@ Singleton {
 	}
 
 	function cancel() {
+		arm.stop();
 		root.capturing = false;
 		root.frameReady = false;
 	}

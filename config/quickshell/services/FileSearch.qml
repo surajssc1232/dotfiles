@@ -67,13 +67,11 @@ Singleton {
 	// file selected in its folder, and falls back to opening the folder in the
 	// default handler for inode/directory (nemo, here) when nothing answers.
 	function reveal(path: string) {
-		const uri = "file://" + encodeURI(path);
 		Quickshell.execDetached({ command: ["sh", "-c",
-			'gdbus call --session --dest org.freedesktop.FileManager1 '
-			+ '--object-path /org/freedesktop/FileManager1 '
-			+ '--method org.freedesktop.FileManager1.ShowItems "[\'$1\']" "" '
+			'busctl --user call org.freedesktop.FileManager1 /org/freedesktop/FileManager1 '
+			+ 'org.freedesktop.FileManager1 ShowItems ass 1 "$1" "" '
 			+ '>/dev/null 2>&1 || xdg-open "$2"',
-			"sh", uri, root.folder(path)] });
+			"sh", Config.fileUrl(path), root.folder(path)] });
 	}
 
 	// ---- file operations (right-click menu) ----
@@ -106,12 +104,15 @@ Singleton {
 
 	// The freedesktop trash, written by hand: no gio or trash-put here, and
 	// Nemo's own trash reads exactly this layout, so Restore keeps working.
+	// Path= is percent-encoded, as the spec has it, and is where the item was
+	// rather than what it pointed at, should it be a link.
 	function trash(path: string) {
 		root.sh('t="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"; mkdir -p "$t/files" "$t/info" && '
 			+ 'n=$(basename "$1"); d="$n"; i=1; '
 			+ 'while [ -e "$t/files/$d" ] || [ -e "$t/info/$d.trashinfo" ]; do d="$n.$i"; i=$((i+1)); done; '
-			+ 'printf "[Trash Info]\nPath=%s\nDeletionDate=%s\n" "$(realpath -- "$1")" "$(date +%Y-%m-%dT%H:%M:%S)" > "$t/info/$d.trashinfo" && '
-			+ 'mv -- "$1" "$t/files/$d"', path);
+			+ 'printf "[Trash Info]\nPath=%s\nDeletionDate=%s\n" "$2" "$(date +%Y-%m-%dT%H:%M:%S)" > "$t/info/$d.trashinfo" && '
+			+ '{ mv -- "$1" "$t/files/$d" || { rm -f -- "$t/info/$d.trashinfo"; false; }; }',
+			path, Config.fileUrl(path).slice(7));
 	}
 
 	function remove(path: string) {
@@ -132,6 +133,7 @@ Singleton {
 		if (!root.query) {
 			root.results = [];
 			root.searching = false;
+			root.pending = false;
 			debounce.stop();
 			return;
 		}
@@ -154,8 +156,14 @@ Singleton {
 		}
 
 		root.searching = true;
+		// A query is a regex, but half-typed ones often are not valid; those
+		// are looked for as they stand.
+		let literal = [];
+		try { new RegExp(root.query, "u"); } catch (err) { literal = ["--fixed-strings"]; }
+
 		finder.command = ["fd", "--type", "f", "--hidden",
 			"--max-results", root.limit.toString()]
+			.concat(literal)
 			.concat(root.pruned)
 			.concat(["--", root.query, root.home]);
 		finder.running = true;
@@ -166,6 +174,8 @@ Singleton {
 
 		stdout: StdioCollector {
 			onStreamFinished: {
+				// Cleared while this was running.
+				if (!root.query) return;
 				root.results = this.text.trim().split("\n").filter(line => line !== "");
 				root.searching = false;
 			}
@@ -193,12 +203,16 @@ Singleton {
 		const pattern = /href="file:\/\/([^"]*)"[^>]*visited="([^"]*)"/g;
 		let match;
 		while ((match = pattern.exec(text)) !== null) {
+			// The attribute is XML, so & and quotes are entities on top of
+			// the URL's own escapes.
+			const href = match[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+				.replace(/&quot;/g, '"').replace(/&(apos|#39);/g, "'").replace(/&amp;/g, "&");
 			let path;
 			try {
-				path = decodeURIComponent(match[1]);
+				path = decodeURIComponent(href);
 			} catch (err) {
 				// A malformed percent-escape is not worth losing the list over.
-				path = match[1];
+				path = href;
 			}
 			if (seen[path]) continue;
 			seen[path] = true;

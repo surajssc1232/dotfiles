@@ -52,7 +52,7 @@ Rectangle {
 		const name = image.substring("image://icon/".length);
 		// An image-path hint holding a file arrives wrapped the same way;
 		// that is a picture to load, not an icon to look up.
-		if (name.startsWith("/")) return "file://" + name;
+		if (name.startsWith("/")) return Config.fileUrl(name);
 		if (name.startsWith("file://")) return name;
 		return Quickshell.iconPath(name, true);
 	}
@@ -224,6 +224,7 @@ Rectangle {
 					Layout.fillWidth: true
 					Layout.minimumWidth: 0
 					text: root.notif.summary
+					textFormat: Text.PlainText
 					font.pixelSize: Config.fontSize + 1
 					font.weight: Font.DemiBold
 					wrapMode: Text.WordWrap
@@ -234,7 +235,7 @@ Rectangle {
 				Label {
 					Layout.fillWidth: true
 					Layout.minimumWidth: 0
-					text: root.notif.body
+					text: Notifs.plain(root.notif.body ?? "")
 					color: Config.fgDim
 					font.pixelSize: Config.fontSize - 1
 					visible: text !== ""

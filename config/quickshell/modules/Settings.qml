@@ -116,8 +116,10 @@ Pill {
 		if (root.battery.state === UPowerDeviceState.FullyCharged) return "full";
 		const secs = root.charging ? root.battery.timeToFull : root.battery.timeToEmpty;
 		if (!secs || secs <= 0) return "";
-		const hours = Math.floor(secs / 3600);
-		const mins = Math.round((secs % 3600) / 60);
+		// Rounded as a whole, so 1h 59m 40s is "2h 0m" and not "1h 60m".
+		const total = Math.round(secs / 60);
+		const hours = Math.floor(total / 60);
+		const mins = total % 60;
 		return hours > 0 ? hours + "h " + mins + "m" : mins + "m";
 	}
 

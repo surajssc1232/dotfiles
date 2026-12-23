@@ -287,7 +287,7 @@ Singleton {
 	FolderListModel {
 		id: files
 
-		folder: "file://" + root.folder
+		folder: Config.fileUrl(root.folder)
 		showDirsFirst: true
 		showHidden: false
 		showDotAndDotDot: false

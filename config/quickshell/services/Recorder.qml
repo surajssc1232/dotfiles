@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs
 import qs.services
 
 // Screen recording, via wf-recorder.
@@ -29,6 +30,10 @@ Singleton {
 	property string pendingPath: ""
 
 	readonly property string directory: Quickshell.env("HOME") + "/Videos/Recordings"
+
+	// The finished file still waiting for keep, copy or discard.
+	property string promptPath: ""
+	onFinished: path => root.promptPath = path
 
 	signal finished(string path)
 	signal failed(string reason)
@@ -107,7 +112,7 @@ Singleton {
 	}
 
 	function stop() {
-		if (!root.recording) return;
+		if (!root.recording || root.finishing) return;
 		root.finishing = true;
 		// wf-recorder finalises the container on SIGINT. Killing it outright
 		// leaves an unplayable file with no moov atom.
@@ -186,7 +191,7 @@ Singleton {
 		// managers and chat clients actually accept on paste, and a video is
 		// far too large to hand over as an inline blob.
 		clip.command = ["sh", "-c",
-			'printf "file://%s\\r\\n" "$1" | wl-copy --type text/uri-list', "sh", path];
+			'printf "%s\\r\\n" "$1" | wl-copy --type text/uri-list', "sh", Config.fileUrl(path)];
 		clip.running = true;
 
 		notify.command = ["notify-send", "-a", "Recorder", "-i", "camera-video",

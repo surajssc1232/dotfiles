@@ -16,9 +16,7 @@ PanelWindow {
 	required property var modelData
 	screen: modelData
 
-	readonly property string source: Wallpaper.current
-		? "file://" + Wallpaper.current
-		: ""
+	readonly property string source: Config.fileUrl(Wallpaper.current)
 
 	// Which of the two images is the one currently on show.
 	property bool frontIsA: true
@@ -48,9 +46,12 @@ PanelWindow {
 	// source of a single image blanks it while the new file is decoded, which
 	// on a multi-megabyte photograph is a visible flash of empty desktop.
 	onSourceChanged: {
-		const incoming = root.frontIsA ? imageB : imageA;
-		if (incoming.source === root.source) return;
+		const toA = !root.frontIsA;
+		const incoming = toA ? imageA : imageB;
 		incoming.source = root.source;
+		// Switched back mid-fade: it is already loaded, so no status change
+		// is coming to bring it forward.
+		if (incoming.status === Image.Ready) root.frontIsA = toA;
 	}
 
 	Image {
@@ -74,7 +75,8 @@ PanelWindow {
 
 		onStatusChanged: if (status === Image.Ready && !root.frontIsA) root.frontIsA = true
 		// Once faded out, let go of the decoded picture: only one is ever shown.
-		onOpacityChanged: if (opacity === 0 && !root.frontIsA) source = ""
+		// Not while loading: then it already holds the next wallpaper.
+		onOpacityChanged: if (opacity === 0 && !root.frontIsA && status === Image.Ready) source = ""
 	}
 
 	Image {
@@ -91,7 +93,7 @@ PanelWindow {
 		Behavior on opacity { NumberAnimation { duration: 220 } }
 
 		onStatusChanged: if (status === Image.Ready && root.frontIsA) root.frontIsA = false
-		onOpacityChanged: if (opacity === 0 && root.frontIsA) source = ""
+		onOpacityChanged: if (opacity === 0 && root.frontIsA && status === Image.Ready) source = ""
 	}
 
 	// Desktop icons, on the first screen only, as on Windows.

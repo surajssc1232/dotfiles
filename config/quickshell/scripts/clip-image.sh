@@ -23,4 +23,14 @@ if [ -n "$newest" ] && cmp -s "$file" "$newest"; then
 	exit 0
 fi
 
+# The same picture copied again later on: the copy already kept moves to the
+# front instead of being stored twice.
+for old in "$dir"/*.png; do
+	[ "$old" != "$file" ] && cmp -s "$file" "$old" || continue
+	rm -f "$file"
+	touch "$old"
+	file="$old"
+	break
+done
+
 printf '%s\n' "$file"

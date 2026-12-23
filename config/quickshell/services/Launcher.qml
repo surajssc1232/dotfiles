@@ -373,7 +373,7 @@ Singleton {
 		// stray fuzzy app match never hides it. A site shortcut goes first.
 		else {
 			const sp = root.term.indexOf(" ");
-			if (sp > 0 && root.webSites[root.term.slice(0, sp).toLowerCase()] && root.term.slice(sp + 1).trim())
+			if (sp > 0 && root.own(root.webSites, root.term.slice(0, sp).toLowerCase()) && root.term.slice(sp + 1).trim())
 				rows.unshift(...root.webRows(root.term).filter(r => r.key.startsWith("site:")));
 			if (root.term.length >= 2) rows.push(root.webRow(root.term));
 		}
@@ -680,6 +680,12 @@ Singleton {
 		}));
 	}
 
+	// A lookup by something typed. Plain indexing also finds what every object
+	// carries, so "constructor" would come back as a function.
+	function own(map, key: string): var {
+		return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+	}
+
 	// A bare domain is an address; anything else is a search.
 	function webRows(term: string): var {
 		if (!term) return [];
@@ -688,9 +694,13 @@ Singleton {
 
 		// A local file, as a file:// URL or a plain absolute path, opens in
 		// whatever the system uses for that type, not in a browser.
-		const local = term.match(/^file:\/\/(\/.*)$/i) ?? term.match(/^(~?\/.*)$/);
+		// Only the URL carries escapes; a % in a path is just a %.
+		const link = term.match(/^file:\/\/(\/.*)$/i);
+		const local = link ?? term.match(/^(~?\/.*)$/);
 		if (local) {
-			const path = decodeURIComponent(local[1]).replace(/^~/, Quickshell.env("HOME"));
+			let path = local[1];
+			if (link) { try { path = decodeURIComponent(path); } catch (err) {} }
+			else path = path.replace(/^~/, Quickshell.env("HOME"));
 			rows.push({ kind: "file", key: "localfile", name: path.slice(path.lastIndexOf("/") + 1) || path,
 				detail: "Open with the default app", iconName: "", glyph: Config.icons.arrowRight, path: path });
 			return rows;
@@ -708,7 +718,7 @@ Singleton {
 		// A site shortcut: "yt lofi", "gh quickshell", "w kyoto". Offered
 		// first, since naming the site is about as deliberate as it gets.
 		const sp = term.indexOf(" ");
-		const site = sp > 0 ? root.webSites[term.slice(0, sp).toLowerCase()] : null;
+		const site = sp > 0 ? root.own(root.webSites, term.slice(0, sp).toLowerCase()) : null;
 		const rest = sp > 0 ? term.slice(sp + 1).trim() : "";
 		if (site && rest) {
 			rows.push({
@@ -992,12 +1002,12 @@ Singleton {
 	property var hitsCache: ({})
 	function fetchHits(term: string, seq: int, done) {
 		const key = term.toLowerCase();
-		let c = root.hitsCache[key];
+		let c = root.own(root.hitsCache, key);
 		if (c) {
-			if (done) { if (c.hits) done(c.hits); else c.waiters.push(done); }
+			if (done) { if (c.hits) done(c.hits); else c.waiters.push({ seq: seq, done: done }); }
 			return;
 		}
-		c = { hits: null, waiters: done ? [done] : [] };
+		c = { hits: null, waiters: done ? [{ seq: seq, done: done }] : [] };
 		const next = ({});
 		for (const k in root.hitsCache) next[k] = root.hitsCache[k];
 		next[key] = c;
@@ -1019,7 +1029,7 @@ Singleton {
 				for (const k in root.hitsCache) if (k !== key) n[k] = root.hitsCache[k];
 				root.hitsCache = n;
 			}
-			for (const w of c.waiters) if (seq === root.webSeq) w(hits);
+			for (const w of c.waiters) if (w.seq === root.webSeq) w.done(hits);
 			c.waiters = [];
 		};
 		xhr.open("GET", "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(term));
@@ -1042,7 +1052,7 @@ Singleton {
 		root.askSeq = seq;
 		root.askTerm = term;
 		root.askText = "";
-		const cached = root.answers[term.toLowerCase()];
+		const cached = root.own(root.answers, term.toLowerCase());
 		if (cached) { root.showAnswer(term, cached); return; }
 
 		const context = hits.map(h => "- " + h.title + ": " + h.text).join("\n");
@@ -1783,7 +1793,9 @@ Singleton {
 		// The shell is held open on exit: a command that fails instantly is
 		// otherwise a terminal that flashes and vanishes with the error in it.
 		const wrapped = command
-			+ '; printf "\\n[exit %s] press enter" "$?"; read _';
+			// A new line rather than a ;, which a command ending in & or in a
+			// comment would trip over.
+			+ '\nprintf "\\n[exit %s] press enter" "$?"; read _';
 		root.detach(Config.terminal.concat(["sh", "-c", wrapped]), "");
 	}
 

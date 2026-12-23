@@ -16,10 +16,10 @@ PanelWindow {
 	required property var modelData
 	screen: modelData
 
-	property string path: ""
-	property bool armed: false
+	// Shared, so answering on one screen clears the prompt on all of them.
+	readonly property string path: Recorder.promptPath
 
-	visible: armed && path !== ""
+	visible: path !== ""
 
 	anchors {
 		top: true
@@ -39,17 +39,7 @@ PanelWindow {
 	mask: Region { item: card }
 
 	function close() {
-		root.armed = false;
-		root.path = "";
-	}
-
-	Connections {
-		target: Recorder
-
-		function onFinished(path) {
-			root.path = path;
-			root.armed = true;
-		}
+		Recorder.promptPath = "";
 	}
 
 	Panel {

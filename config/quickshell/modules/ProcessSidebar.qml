@@ -215,7 +215,13 @@ PanelWindow {
 	}
 
 	onOpenChanged: if (open) refreshProcesses()
-	onSortKeyChanged: if (open) refreshProcesses()
+	// Changed while a scan was running: go again after it, rather than leaving
+	// the old order up until the next tick.
+	property bool stale: false
+	onSortKeyChanged: {
+		if (scanner.running) root.stale = true;
+		else if (open) refreshProcesses();
+	}
 
 	Timer {
 		interval: 2000
@@ -253,6 +259,12 @@ PanelWindow {
 				}
 				root.processes = out.slice(0, 30);
 			}
+		}
+
+		onExited: {
+			if (!root.stale) return;
+			root.stale = false;
+			if (root.open) root.refreshProcesses();
 		}
 	}
 

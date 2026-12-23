@@ -34,13 +34,10 @@ Singleton {
 			return;
 		}
 
-		for (const level of root.levels) {
-			if (root.percent <= level && root.floorLevel > level) {
-				root.floorLevel = level;
-				root.announce(level);
-				return;
-			}
-		}
+		const level = root.levels.filter(l => root.percent <= l).pop();
+		if (level === undefined || root.floorLevel <= level) return;
+		root.floorLevel = level;
+		root.announce(level);
 	}
 
 	function announce(level: int) {
@@ -49,7 +46,7 @@ Singleton {
 			command: ["notify-send",
 				"-u", critical ? "critical" : "normal",
 				"-a", "Battery",
-				level + "% battery remaining",
+				root.percent + "% battery remaining",
 				critical
 					? "Plug in now."
 					: "Time to find a charger."]

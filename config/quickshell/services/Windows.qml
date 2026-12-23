@@ -92,6 +92,7 @@ Singleton {
 	}
 
 	function cancel() {
+		if (!root.open) return;
 		// Nothing has moved yet, so this just puts the original back.
 		root.finish(root.origin);
 	}

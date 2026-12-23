@@ -105,8 +105,18 @@ Singleton {
 			// held in the history list and acted on later.
 			notification.tracked = true;
 
-			const stamped = Object.assign({}, root.times);
-			stamped[root.identity(notification)] = Date.now();
+			// Handed over from before a config reload: still live, but not
+			// news. It keeps its time and is not shown a second time.
+			const carried = notification.lastGeneration;
+			const id = root.identity(notification);
+
+			// Only what is still in the list needs a time.
+			const stamped = ({});
+			for (const n of root.history) {
+				const key = root.identity(n);
+				if (root.times[key]) stamped[key] = root.times[key];
+			}
+			stamped[id] = (carried && root.archive.find(r => root.identity(r) === id)?.at) || Date.now();
 			root.times = stamped;
 
 			// A notification can also be closed by the sender, or torn down on
@@ -116,13 +126,13 @@ Singleton {
 
 			root.history = [notification, ...root.history].slice(0, root.historyLimit);
 
-			if (root.bootWindow) root.record(notification);
+			if (root.bootWindow && !carried) root.record(notification);
 
 			root.save();
 
 			// transient notifications (progress bars, volume OSDs) are meant
 			// to flash and vanish, and never belong in a toast stack.
-			if (!root.dnd && !notification.transient)
+			if (!carried && !root.dnd && !notification.transient)
 				root.popups = [notification, ...root.popups];
 		}
 	}
@@ -151,6 +161,14 @@ Singleton {
 			at: root.timeOf(n),
 			actions: []
 		});
+	}
+
+	// The body as plain text: senders are told markup is understood, so it
+	// arrives with tags and entities in it.
+	function plain(body: string): string {
+		return (body ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/?[a-z][^>]*>/gi, "")
+			.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+			.replace(/&(apos|#39);/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
 	}
 
 	function save() {
@@ -210,7 +228,10 @@ Singleton {
 	function dismiss(n) {
 		root.hidePopup(n);
 		root.history = root.history.filter(p => p !== n);
-		root.archive = root.archive.filter(p => p !== n);
+		// By identity: a live one hides its own saved copy, which would
+		// otherwise turn up in its place.
+		const id = root.identity(n);
+		root.archive = root.archive.filter(p => root.identity(p) !== id);
 		// Restored records have no sender to tell.
 		if (n.dismiss) n.dismiss();
 		root.save();

@@ -18,7 +18,9 @@ PanelWindow {
 	readonly property bool here: Quickshell.screens.length < 2
 		|| (Niri.workspaces.find(w => w.is_focused)?.output ?? modelData.name) === modelData.name
 
-	visible: Notes.shown && root.here || card.opacity > 0
+	readonly property bool open: Notes.shown && root.here
+
+	visible: root.open || card.opacity > 0
 
 	anchors {
 		top: true
@@ -36,13 +38,13 @@ PanelWindow {
 	exclusionMode: ExclusionMode.Ignore
 	WlrLayershell.layer: WlrLayer.Overlay
 	WlrLayershell.namespace: "quickshell-notes"
-	WlrLayershell.keyboardFocus: Notes.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+	WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
 	Panel {
 		id: card
 
 		anchors.fill: parent
-		opacity: Notes.shown ? 1 : 0
+		opacity: root.open ? 1 : 0
 		layer.enabled: !grow.settled
 		layer.effect: MultiEffect {
 			maskEnabled: true
@@ -54,12 +56,12 @@ PanelWindow {
 		// The island's morph: the card is cut to a pill that grows into it.
 		MorphMask {
 			id: grow
-			open: Notes.shown
+			open: root.open
 			anchorX: 1
 			anchorY: 0
 		}
 
-		Behavior on opacity { NumberAnimation { duration: Notes.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+		Behavior on opacity { NumberAnimation { duration: root.open ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
 
 		ColumnLayout {
 			anchors.fill: parent

@@ -156,6 +156,8 @@ PanelWindow {
 	// Enter opens; with Ctrl it shows a file in its folder, with Shift it
 	// copies the path. Both fall back to a plain open on non-file rows.
 	function enter(event) {
+		// The right-click menu is up: the keys are its, not the list's.
+		if (root.ctxRow) { event.accepted = true; return; }
 		const isFile = Launcher.selected?.kind === "file";
 		if (isFile && (event.modifiers & Qt.ControlModifier)) Launcher.fileAction("reveal");
 		else if (isFile && (event.modifiers & Qt.ShiftModifier)) Launcher.fileAction("copy");
@@ -684,8 +686,7 @@ PanelWindow {
 
 								Image {
 									anchors.fill: parent
-									source: entry.modelData.thumb
-										? "file://" + entry.modelData.thumb : ""
+									source: Config.fileUrl(entry.modelData.thumb ?? "")
 									fillMode: Image.PreserveAspectCrop
 									asynchronous: true
 									sourceSize.width: 56

@@ -25,7 +25,8 @@ Pill {
 			hoverEnabled: true
 
 			onClicked: event => {
-				if (event.button === Qt.LeftButton) modelData.activate();
+				// Some items have nothing but a menu; activating them does nothing.
+				if (event.button === Qt.LeftButton && !modelData.onlyMenu) modelData.activate();
 				else if (event.button === Qt.MiddleButton) modelData.secondaryActivate();
 				else if (modelData.hasMenu) menuAnchor.open();
 			}

@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services
 
 // The state of the NixOS system: current generation, when it was built,
 // whether the config has been edited since, how old the flake inputs are,
@@ -48,7 +49,8 @@ Singleton {
 	}
 
 	function rebuild() {
-		root.terminal("sudo nixos-rebuild switch --flake " + root.flakeDir);
+		// Through the script, so the island can follow it.
+		Rebuild.start();
 	}
 
 	function update() {

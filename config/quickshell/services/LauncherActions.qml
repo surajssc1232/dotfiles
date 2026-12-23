@@ -82,7 +82,7 @@ Singleton {
 			id: "wallpaper", name: "Random wallpaper",
 			detail: Wallpaper.count + " in " + Config.wallpaperDir.replace(Quickshell.env("HOME"), "~"),
 			glyph: Config.icons.image,
-			run: () => root.randomWallpaper()
+			run: () => Wallpaper.random()
 		}),
 		({
 			id: "slideshow",
@@ -100,9 +100,9 @@ Singleton {
 		}),
 		({
 			id: "clear-clipboard", name: "Clear clipboard history",
-			detail: Clipboard.entries.length + " entries kept",
+			detail: Clipboard.history.length + " entries kept",
 			glyph: Config.icons.clipboard,
-			run: () => Clipboard.clear()
+			run: () => Clipboard.clearHistory()
 		}),
 		({
 			id: "storage", name: "Storage", detail: "Disk usage, junk and large files",
@@ -249,12 +249,6 @@ Singleton {
 		.concat(root.themes).concat(root.enabled(root.session))
 	// The ! mode lists the same things; kept as a name for its callers.
 	readonly property var withSession: root.all
-
-	function randomWallpaper() {
-		const n = Wallpaper.count;
-		if (n === 0) return;
-		Wallpaper.set(Wallpaper.pathAt(Math.floor(Math.random() * n)));
-	}
 
 	// niri's own screenshots, the same ones the keybinds take, so they work
 	// with the shell's capture (Config.screenshot) switched off.
