@@ -1,12 +1,12 @@
 // Written by quickshell's apply-theme.sh on every theme change.
 layout {
     focus-ring {
-        active-color "#a6e22e"
-        inactive-color "#49483e"
+        active-color "#7e9cd8"
+        inactive-color "#363646"
     }
     border {
-        active-color "#a6e22e"
-        inactive-color "#49483e"
-        urgent-color "#f92672"
+        active-color "#7e9cd8"
+        inactive-color "#363646"
+        urgent-color "#e46876"
     }
 }
