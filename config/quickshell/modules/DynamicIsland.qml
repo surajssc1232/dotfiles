@@ -18,11 +18,10 @@ import qs.widgets
 //   charger, Bluetooth device, track change)  >  screen recording  >
 //   countdown  >  stopwatch  >  clock and weather.
 // A second activity, if there is one, rides alongside in a small bubble.
-// While music plays, its cover spins on the resting pill; hovering it turns
-// the island into the player (cover, track, seek, controls) until the pointer
-// leaves. While the island is tucked away the cover spins alone at the top
-// centre, as a picture only: clicks go through it to whatever is underneath,
-// and the top edge brings back the island.
+// While music plays, its cover spins in a pill of its own to the left of the
+// island; hovering that grows it into the player (cover, track, seek,
+// controls) until the pointer leaves. Nothing of it shows while the island is
+// tucked away.
 //
 // Expanded, it has four pages: home, controls, timer and system.
 // Nothing of the old top bar is shown twice: what the island already shows
@@ -45,7 +44,6 @@ PanelWindow {
 
 	// ---- what is shown ----
 	readonly property string mode: Island.expanded ? "expanded"
-		: root.mediaOpen ? "media"
 		: Osd.shown ? "osd"
 		: Island.flash ? "flash"
 		: Recorder.recording && root.fresh === "recording" ? "recording"
@@ -110,9 +108,8 @@ PanelWindow {
 		return "";
 	}
 
-	// The player's width: never narrower than the resting pill, or the pointer
-	// on the cover at its end would be left outside as it changes shape.
-	readonly property int mediaWidth: Math.max(350, Math.ceil(idleRow.implicitWidth) + 36)
+	// The player's width.
+	readonly property int mediaWidth: 350
 
 	readonly property bool isNotification: Island.flash?.kind === "notification"
 
@@ -126,7 +123,6 @@ PanelWindow {
 		if (root.tucked) return Qt.size(120, 12);
 		switch (root.mode) {
 		case "expanded": return Qt.size(500, Island.page === "controls" ? 520 : 400);
-		case "media": return Qt.size(root.mediaWidth, cardCol.implicitHeight + 28);
 		case "osd": return Qt.size(290, 40);
 		case "flash": return root.isNotification
 			? Qt.size(420, root.flashActions.length ? 96 : 56) : Qt.size(320, 46);
@@ -142,7 +138,7 @@ PanelWindow {
 	// layers once mapped), so over a fullscreen window it hides itself unless
 	// it has something to say: a resting clock never sits over a video, but
 	// a volume change or an alert still shows.
-	readonly property bool hot: root.mode === "expanded" || root.mode === "media" || root.mode === "osd"
+	readonly property bool hot: root.mode === "expanded" || root.mode === "osd"
 		|| root.mode === "flash" || root.mode === "recording"
 	readonly property bool fullscreen: ToplevelManager.activeToplevel?.fullscreen ?? false
 	readonly property bool hidden: root.fullscreen && !root.hot
@@ -152,7 +148,8 @@ PanelWindow {
 	anchors.top: true
 	exclusionMode: ExclusionMode.Ignore
 
-	implicitWidth: 1000
+	// Wide enough for the player beside the island.
+	implicitWidth: 1200
 	implicitHeight: 560
 
 	color: "transparent"
@@ -162,9 +159,9 @@ PanelWindow {
 	// drops back down for anything it has to say, or when the pointer is
 	// pushed against the top edge above it.
 	property int openPopups: 0
-	readonly property bool hovering: hover.hovered || bubbleHover.hovered || edgeHover.hovered
+	readonly property bool hovering: hover.hovered || mediaHover.hovered || bubbleHover.hovered || edgeHover.hovered
 	readonly property bool needed: !Config.islandAutoHide || root.hovering || root.openPopups > 0
-		|| root.mode === "expanded" || root.mode === "media" || root.mode === "osd"
+		|| root.mode === "expanded" || root.mediaOpen || root.mode === "osd"
 		|| root.mode === "flash" || root.mode === "recording" || root.mode === "rebuild"
 	property bool tucked: false
 
@@ -508,6 +505,7 @@ PanelWindow {
 		item: root.hidden || root.tucked ? null : island
 
 		Region { item: bubble.visible && !root.hidden && !root.tucked ? bubble : null }
+		Region { item: mediaPill.shown ? mediaPill : null }
 		Region { item: root.tucked && !root.hidden ? edge : null }
 	}
 
@@ -685,11 +683,11 @@ PanelWindow {
 	// ================================================================
 	readonly property bool mediaShown: !!Island.player && ((Island.player.isPlaying ?? false) || root.mediaOpen)
 
-	// Open while the pointer is on the pill's cover, then on the player. Not
+	// Open while the pointer is on the media pill, or the player it became. Not
 	// while the island is still dropping down: only the island answers the
 	// top edge.
 	readonly property bool mediaWanted: root.mediaShown
-		&& ((coverHover.hovered && !root.tucked && !arriving.running) || (root.mediaOpen && hover.hovered))
+		&& mediaPill.shown && mediaHover.hovered && !arriving.running
 	property bool mediaOpen: false
 	onMediaWantedChanged: {
 		if (root.mediaWanted) {
@@ -712,41 +710,84 @@ PanelWindow {
 	}
 	onTuckedChanged: if (!root.tucked) arriving.restart()
 
-	// The cover alone, while the island is tucked away. Under the island, so
-	// that grows out over it, and never in the window's input region.
-	IslandHalo {
-		disc: restCover
-		shown: restCover.shown
-	}
-
 	Rectangle {
-		id: restCover
+		id: mediaPill
 
-		readonly property bool shown: root.tucked && root.mediaShown && !root.hidden
+		readonly property int restWidth: 74
+		readonly property bool shown: root.mediaShown && !root.tucked && !root.fullscreen
+			&& root.mode !== "expanded"
 
-		anchors.horizontalCenter: parent.horizontalCenter
-		y: 12
-		width: 38
-		height: 38
-		radius: width / 2
+		// Left of the island. Its right edge is what stays put as it grows, so
+		// the player opens away from the island, and is held where it is while
+		// open, whatever the island does.
+		property real rightEdge: 0
+		x: rightEdge - width
+		Binding {
+			target: mediaPill
+			property: "rightEdge"
+			value: island.x - 8
+			when: !root.mediaOpen
+			restoreMode: Binding.RestoreNone
+		}
+		anchors.top: island.top
+
+		width: root.mediaOpen ? root.mediaWidth : restWidth
+		height: root.mediaOpen ? cardCol.implicitHeight + 28 : 34
+		radius: root.mediaOpen ? Config.panelRadius : height / 2
 		color: Config.bg
 		border.width: 1
 		border.color: Config.border
+		clip: true
 
 		visible: opacity > 0
 		opacity: shown ? 1 : 0
 		scale: shown ? 1 : 0.4
-		Behavior on opacity { NumberAnimation { duration: restCover.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+		Behavior on opacity { NumberAnimation { duration: mediaPill.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
 		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
+		Behavior on width { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
+		Behavior on height { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
+		Behavior on radius { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
+		Behavior on color { ColorAnimation { duration: Config.themeFade } }
 
-		Cover {
-			anchors.centerIn: parent
-			width: parent.width - 6
-			height: width
-			radius: width / 2
-			spin: restCover.visible && (Island.player?.isPlaying ?? false)
-			// Thumps with the bass.
-			scale: restCover.visible ? 1 + Visualizer.bass * 0.08 : 1
+		HoverHandler { id: mediaHover }
+
+		// Resting: the cover and the music.
+		Face {
+			on: !root.mediaOpen
+
+			Cover {
+				x: parent.width - mediaPill.restWidth + 5
+				y: 4
+				width: 26
+				height: 26
+				radius: 13
+				spin: mediaPill.shown && !root.mediaOpen && (Island.player?.isPlaying ?? false)
+			}
+
+			Bars {
+				x: parent.width - mediaPill.restWidth + 40
+				y: 10
+				width: 20
+				height: 14
+				playing: Island.player?.isPlaying ?? false
+				awake: mediaPill.shown
+			}
+		}
+
+		// Hovered: the player.
+		Face {
+			on: root.mediaOpen
+
+			Loader {
+				id: cardCol
+				sourceComponent: playerCardComponent
+				// Laid out at full width throughout, so nothing reflows while
+				// the card is still growing.
+				anchors.right: parent.right
+				anchors.top: parent.top
+				anchors.margins: 14
+				width: root.mediaWidth - 28
+			}
 		}
 	}
 
@@ -767,8 +808,10 @@ PanelWindow {
 			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
 		}
 		anchors.horizontalCenter: parent.horizontalCenter
-		// Shifted left while the bubble is out, so the pair stays centred.
-		anchors.horizontalCenterOffset: bubble.shown ? -(bubble.width + 8) / 2 : 0
+		// Shifted while the bubble or the media pill is out, so the group
+		// stays centred. The player growing out of the pill does not move it.
+		anchors.horizontalCenterOffset: ((mediaPill.shown ? mediaPill.restWidth + 8 : 0)
+			- (bubble.shown ? bubble.width + 8 : 0)) / 2
 
 		width: root.target.width
 		height: root.target.height
@@ -827,8 +870,6 @@ PanelWindow {
 					return;
 				}
 				switch (root.mode) {
-				case "media":
-					return;
 				case "rebuild":
 					Rebuild.openLog();
 					return;
@@ -869,33 +910,6 @@ PanelWindow {
 				id: idleRow
 				anchors.centerIn: parent
 				spacing: 8
-
-				// What is playing; hover it for the player.
-				Item {
-					visible: root.mediaShown
-					Layout.preferredWidth: 54
-					Layout.preferredHeight: 26
-
-					Cover {
-						width: 26
-						height: 26
-						radius: 13
-						spin: !root.tucked && root.mode === "idle" && (Island.player?.isPlaying ?? false)
-					}
-
-					Bars {
-						x: 34
-						anchors.verticalCenter: parent.verticalCenter
-						width: 20
-						height: 14
-						playing: Island.player?.isPlaying ?? false
-						awake: !root.tucked
-					}
-
-					HoverHandler { id: coverHover }
-				}
-
-				Dot { visible: root.mediaShown }
 
 				// Workspaces on this monitor; click one to go there.
 				Row {
@@ -1040,23 +1054,6 @@ PanelWindow {
 					font.pixelSize: Config.fontSize - 1
 					font.features: ({ "tnum": 1 })
 				}
-			}
-		}
-
-		// ---------- media ----------
-		// Hovering the cover turns the island itself into the player.
-		Face {
-			on: root.mode === "media"
-
-			Loader {
-				id: cardCol
-				sourceComponent: playerCardComponent
-				// Laid out at full width throughout, so nothing reflows while
-				// the card is still growing.
-				anchors.left: parent.left
-				anchors.top: parent.top
-				anchors.margins: 14
-				width: root.mediaWidth - 28
 			}
 		}
 
