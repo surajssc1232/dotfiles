@@ -18,6 +18,11 @@ Singleton {
 	// 0..1 per band, low to high frequencies.
 	property var levels: []
 
+	// Once per reading, changed or not: what moves with the music (the turning
+	// cover) steps on this, so all of it is drawn in the same frames.
+	signal frame()
+	property string lastLine: ""
+
 	// The low end, for a pulse on the beat.
 	readonly property real bass: {
 		const l = root.levels;
@@ -68,6 +73,10 @@ Singleton {
 
 		stdout: SplitParser {
 			onRead: line => {
+				root.frame();
+				// Silence, mostly: nothing to redraw.
+				if (line === root.lastLine && root.levels.length) return;
+				root.lastLine = line;
 				const parts = line.split(";");
 				const out = [];
 				for (let i = 0; i < root.bands; i++) out.push((parseInt(parts[i]) || 0) / 100);

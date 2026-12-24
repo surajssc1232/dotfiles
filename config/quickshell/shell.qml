@@ -29,6 +29,10 @@ ShellRoot {
 		// at login rather than when something first looks at it.
 		Services.Weather.refresh();
 
+		// Restores the tint and follows sunset. The dashboard page that shows
+		// it is only built when opened, so it cannot be left to that.
+		Services.NightLight.minutes("", 0);
+
 		// Writes niri's floating-app rules, which config.kdl includes, so the
 		// file is there from login on even if the launcher is never opened.
 		Services.Floating.write();

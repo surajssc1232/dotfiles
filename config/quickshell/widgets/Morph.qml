@@ -27,6 +27,9 @@ Item {
 	// True while anything of it is still on screen, closing included.
 	readonly property bool showing: m.open || folding.running
 
+	// Down to the pill and gone, which is a little before the timer ends.
+	readonly property bool folded: !shell.visible
+
 	// Runs for as long as the fold back into the pill takes.
 	Timer {
 		id: folding

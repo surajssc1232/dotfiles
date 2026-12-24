@@ -18,11 +18,11 @@ import qs.widgets
 //   charger, Bluetooth device, track change)  >  screen recording  >
 //   countdown  >  stopwatch  >  clock and weather.
 // A second activity, if there is one, rides alongside in a small bubble.
-// While music plays, its cover spins in a circle on the left; hovering it
-// opens the player (cover, track, seek, controls), and it folds back into
-// the circle when the pointer leaves. Click it to play/pause, scroll for
-// next/previous. While the island is tucked away the cover lets clicks
-// through; push the pointer to the top edge to get at it.
+// While music plays, its cover spins on the resting pill; hovering it turns
+// the island into the player (cover, track, seek, controls) until the pointer
+// leaves. While the island is tucked away the cover spins alone at the top
+// centre, as a picture only: clicks go through it to whatever is underneath,
+// and the top edge brings back the island.
 //
 // Expanded, it has four pages: home, controls, timer and system.
 // Nothing of the old top bar is shown twice: what the island already shows
@@ -110,8 +110,9 @@ PanelWindow {
 		return "";
 	}
 
-	// The player's width, shared by the island's size and its content.
-	readonly property int mediaWidth: 350
+	// The player's width: never narrower than the resting pill, or the pointer
+	// on the cover at its end would be left outside as it changes shape.
+	readonly property int mediaWidth: Math.max(350, Math.ceil(idleRow.implicitWidth) + 36)
 
 	readonly property bool isNotification: Island.flash?.kind === "notification"
 
@@ -161,7 +162,7 @@ PanelWindow {
 	// drops back down for anything it has to say, or when the pointer is
 	// pushed against the top edge above it.
 	property int openPopups: 0
-	readonly property bool hovering: hover.hovered || mediaHover.hovered || bubbleHover.hovered || edgeHover.hovered
+	readonly property bool hovering: hover.hovered || bubbleHover.hovered || edgeHover.hovered
 	readonly property bool needed: !Config.islandAutoHide || root.hovering || root.openPopups > 0
 		|| root.mode === "expanded" || root.mode === "media" || root.mode === "osd"
 		|| root.mode === "flash" || root.mode === "recording" || root.mode === "rebuild"
@@ -502,14 +503,11 @@ PanelWindow {
 
 	// Only the pill (and the bubble) take input; the rest of this large
 	// surface lets clicks through to whatever is underneath.
-	// Tucked away, only a strip along the top edge, to bring it back: the
-	// cover left spinning there is just a picture, so the browser tabs (or
-	// whatever else is) under it can be clicked.
+	// Tucked away, only a strip along the top edge, to bring it back.
 	mask: Region {
 		item: root.hidden || root.tucked ? null : island
 
 		Region { item: bubble.visible && !root.hidden && !root.tucked ? bubble : null }
-		Region { item: mediaBubble.visible && !root.hidden && !root.tucked ? mediaBubble : null }
 		Region { item: root.tucked && !root.hidden ? edge : null }
 	}
 
@@ -583,15 +581,6 @@ PanelWindow {
 		}
 	}
 
-	// Lyrics are fetched and followed while something plays, so the player
-	// card has them ready when it opens.
-	Binding {
-		target: Lyrics
-		property: "wanted"
-		value: true
-		when: Config.lyrics && (Island.player?.isPlaying ?? false)
-	}
-
 	// Keep-awake, held by the first screen's island only.
 	IdleInhibitor {
 		window: root
@@ -618,6 +607,26 @@ PanelWindow {
 		property: "active"
 		value: true
 		when: Island.expanded && (Island.page === "controls" || Island.page === "system")
+	}
+
+	// The dashboard's pages are built when the island first comes down, a
+	// little at a time so nothing stutters, and let go of once it has been
+	// away for a while.
+	property bool pagesLoaded: false
+	readonly property bool pagesWanted: !root.tucked && root.hovering || Island.expanded
+	onPagesWantedChanged: {
+		if (root.pagesWanted) {
+			pagesDrop.stop();
+			root.pagesLoaded = true;
+		} else {
+			pagesDrop.restart();
+		}
+	}
+
+	Timer {
+		id: pagesDrop
+		interval: 60000
+		onTriggered: root.pagesLoaded = false
 	}
 
 	onModeChanged: if (root.mode === "expanded" && Island.page === "controls") Network.refresh()
@@ -672,6 +681,76 @@ PanelWindow {
 	}
 
 	// ================================================================
+	// Media
+	// ================================================================
+	readonly property bool mediaShown: !!Island.player && ((Island.player.isPlaying ?? false) || root.mediaOpen)
+
+	// Open while the pointer is on the pill's cover, then on the player. Not
+	// while the island is still dropping down: only the island answers the
+	// top edge.
+	readonly property bool mediaWanted: root.mediaShown
+		&& ((coverHover.hovered && !root.tucked && !arriving.running) || (root.mediaOpen && hover.hovered))
+	property bool mediaOpen: false
+	onMediaWantedChanged: {
+		if (root.mediaWanted) {
+			mediaCloser.stop();
+			root.mediaOpen = true;
+		} else {
+			mediaCloser.restart();
+		}
+	}
+
+	Timer {
+		id: mediaCloser
+		interval: 280
+		onTriggered: root.mediaOpen = root.mediaWanted
+	}
+
+	Timer {
+		id: arriving
+		interval: Config.growIn
+	}
+	onTuckedChanged: if (!root.tucked) arriving.restart()
+
+	// The cover alone, while the island is tucked away. Under the island, so
+	// that grows out over it, and never in the window's input region.
+	IslandHalo {
+		disc: restCover
+		shown: restCover.shown
+	}
+
+	Rectangle {
+		id: restCover
+
+		readonly property bool shown: root.tucked && root.mediaShown && !root.hidden
+
+		anchors.horizontalCenter: parent.horizontalCenter
+		y: 12
+		width: 38
+		height: 38
+		radius: width / 2
+		color: Config.bg
+		border.width: 1
+		border.color: Config.border
+
+		visible: opacity > 0
+		opacity: shown ? 1 : 0
+		scale: shown ? 1 : 0.4
+		Behavior on opacity { NumberAnimation { duration: restCover.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
+
+		Cover {
+			anchors.centerIn: parent
+			width: parent.width - 6
+			height: width
+			radius: width / 2
+			spin: restCover.visible && (Island.player?.isPlaying ?? false)
+			// Thumps with the bass.
+			scale: restCover.visible ? 1 + Visualizer.bass * 0.08 : 1
+		}
+	}
+
+	// ================================================================
 	// The pill
 	// ================================================================
 	Rectangle {
@@ -689,9 +768,7 @@ PanelWindow {
 		}
 		anchors.horizontalCenter: parent.horizontalCenter
 		// Shifted left while the bubble is out, so the pair stays centred.
-		// Shifted while a bubble is out on either side, so the group stays centred.
-		anchors.horizontalCenterOffset: ((mediaBubble.shown ? mediaBubble.width + 8 : 0)
-			- (bubble.shown ? bubble.width + 8 : 0)) / 2
+		anchors.horizontalCenterOffset: bubble.shown ? -(bubble.width + 8) / 2 : 0
 
 		width: root.target.width
 		height: root.target.height
@@ -792,6 +869,33 @@ PanelWindow {
 				id: idleRow
 				anchors.centerIn: parent
 				spacing: 8
+
+				// What is playing; hover it for the player.
+				Item {
+					visible: root.mediaShown
+					Layout.preferredWidth: 54
+					Layout.preferredHeight: 26
+
+					Cover {
+						width: 26
+						height: 26
+						radius: 13
+						spin: !root.tucked && root.mode === "idle" && (Island.player?.isPlaying ?? false)
+					}
+
+					Bars {
+						x: 34
+						anchors.verticalCenter: parent.verticalCenter
+						width: 20
+						height: 14
+						playing: Island.player?.isPlaying ?? false
+						awake: !root.tucked
+					}
+
+					HoverHandler { id: coverHover }
+				}
+
+				Dot { visible: root.mediaShown }
 
 				// Workspaces on this monitor; click one to go there.
 				Row {
@@ -940,152 +1044,19 @@ PanelWindow {
 		}
 
 		// ---------- media ----------
-		// Hovering the cover on the left turns the island itself into the
-		// player, with the same morph as a notification arriving.
+		// Hovering the cover turns the island itself into the player.
 		Face {
-			id: mediaCard
 			on: root.mode === "media"
-			readonly property var p: Island.player
 
-			ColumnLayout {
+			Loader {
 				id: cardCol
+				sourceComponent: playerCardComponent
 				// Laid out at full width throughout, so nothing reflows while
 				// the card is still growing.
 				anchors.left: parent.left
 				anchors.top: parent.top
 				anchors.margins: 14
 				width: root.mediaWidth - 28
-				spacing: 10
-
-				RowLayout {
-					Layout.fillWidth: true
-					spacing: 12
-
-					Cover {
-						Layout.preferredWidth: 76
-						Layout.preferredHeight: 76
-						radius: 14
-					}
-
-					ColumnLayout {
-						Layout.fillWidth: true
-						Layout.minimumWidth: 0
-						spacing: 1
-
-						Label {
-							Layout.fillWidth: true
-							text: mediaCard.p?.identity ?? ""
-							color: Config.accent
-							font.pixelSize: Config.fontSize - 4
-							font.capitalization: Font.AllUppercase
-							font.letterSpacing: 1
-							elide: Text.ElideRight
-						}
-
-						Label {
-							Layout.fillWidth: true
-							text: mediaCard.p?.trackTitle || "Unknown"
-							font.bold: true
-							wrapMode: Text.Wrap
-							maximumLineCount: 2
-							elide: Text.ElideRight
-						}
-
-						Label {
-							Layout.fillWidth: true
-							text: mediaCard.p?.trackArtist ?? ""
-							visible: text !== ""
-							color: Config.fgDim
-							font.pixelSize: Config.fontSize - 2
-							elide: Text.ElideRight
-						}
-
-						Item { Layout.fillHeight: true }
-
-						Bars {
-							Layout.preferredWidth: 40
-							Layout.preferredHeight: 14
-							playing: mediaCard.p?.isPlaying ?? false
-							count: 7
-						}
-					}
-				}
-
-				ColumnLayout {
-					Layout.fillWidth: true
-					spacing: 1
-					visible: mediaCard.p?.lengthSupported ?? false
-
-					Slider {
-						Layout.fillWidth: true
-						value: mediaCard.p && mediaCard.p.length > 0 ? mediaCard.p.position / mediaCard.p.length : 0
-						enabled: mediaCard.p?.canSeek ?? false
-						onMoved: v => { if (mediaCard.p) mediaCard.p.position = v * mediaCard.p.length; }
-					}
-
-					RowLayout {
-						Layout.fillWidth: true
-
-						Label {
-							text: Island.format((mediaCard.p?.position ?? 0) * 1000)
-							color: Config.fgDim
-							font.pixelSize: Config.fontSize - 4
-							font.features: ({ "tnum": 1 })
-						}
-
-						Item { Layout.fillWidth: true }
-
-						Label {
-							text: "-" + Island.format(((mediaCard.p?.length ?? 0) - (mediaCard.p?.position ?? 0)) * 1000)
-							color: Config.fgDim
-							font.pixelSize: Config.fontSize - 4
-							font.features: ({ "tnum": 1 })
-						}
-					}
-				}
-
-				RowLayout {
-					Layout.alignment: Qt.AlignHCenter
-					spacing: 12
-
-					Round {
-						icon: "\uf074"   // shuffle
-						size: 30
-						active: mediaCard.p?.shuffle ?? false
-						enabled: mediaCard.p?.shuffleSupported ?? false
-						onClicked: mediaCard.p.shuffle = !mediaCard.p.shuffle
-					}
-
-					Round {
-						icon: Config.icons.prev
-						size: 34
-						enabled: mediaCard.p?.canGoPrevious ?? false
-						onClicked: mediaCard.p.previous()
-					}
-
-					Round {
-						icon: mediaCard.p?.isPlaying ? Config.icons.pause : Config.icons.play
-						size: 42
-						filled: true
-						enabled: mediaCard.p?.canTogglePlaying ?? false
-						onClicked: mediaCard.p.togglePlaying()
-					}
-
-					Round {
-						icon: Config.icons.next
-						size: 34
-						enabled: mediaCard.p?.canGoNext ?? false
-						onClicked: mediaCard.p.next()
-					}
-
-					Round {
-						icon: Config.icons.lyrics
-						size: 30
-						active: Lyrics.shown
-						enabled: Config.lyrics
-						onClicked: Lyrics.toggle()
-					}
-				}
 			}
 		}
 
@@ -1447,10 +1418,10 @@ PanelWindow {
 					Layout.fillWidth: true
 					Layout.fillHeight: true
 
-					HomePage { on: Island.page === "home" }
-					ControlsPage { on: Island.page === "controls" }
-					TimerPage { on: Island.page === "timer" }
-					SystemPage { on: Island.page === "system" }
+					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { HomePage { on: Island.page === "home" } } }
+					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { ControlsPage { on: Island.page === "controls" } } }
+					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { TimerPage { on: Island.page === "timer" } } }
+					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { SystemPage { on: Island.page === "system" } } }
 				}
 			}
 		}
@@ -1550,207 +1521,6 @@ PanelWindow {
 		}
 	}
 
-
-	// ================================================================
-	// Media: a spinning cover on the left while something plays, and the
-	// player itself while the pointer is over it
-	// ================================================================
-	// The visualizer: bars around the cover that move with the music,
-	// mirrored left and right, low notes at the top. Behind the cover.
-	Canvas {
-		id: ring
-
-		readonly property real inner: mediaBubble.width / 2 + 2
-		readonly property real reach: 10
-
-		width: (inner + reach) * 2 + 4
-		height: width
-		x: mediaBubble.x + mediaBubble.width / 2 - width / 2
-		y: mediaBubble.y + mediaBubble.height / 2 - height / 2
-		scale: mediaBubble.scale
-		opacity: mediaBubble.opacity
-		visible: mediaBubble.visible && Visualizer.levels.length > 0
-
-		Connections {
-			target: Visualizer
-			function onLevelsChanged() { ring.requestPaint(); }
-		}
-
-		onPaint: {
-			const ctx = getContext("2d");
-			ctx.reset();
-			const l = Visualizer.levels;
-			const n = l.length;
-			if (!n) return;
-			const cx = width / 2, cy = height / 2;
-			const total = n * 2;
-			ctx.lineCap = "round";
-			ctx.lineWidth = 2.4;
-			for (let i = 0; i < total; i++) {
-				// Band i on the right half, mirrored on the left.
-				const band = i < n ? i : total - 1 - i;
-				const v = Math.min(1, l[band]);
-				const a = -Math.PI / 2 + (i + 0.5) / total * Math.PI * 2;
-				const r0 = ring.inner;
-				const r1 = r0 + 1.5 + v * ring.reach;
-				ctx.strokeStyle = Qt.alpha(Config.accent, 0.35 + v * 0.65);
-				ctx.beginPath();
-				ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-				ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-				ctx.stroke();
-			}
-		}
-	}
-
-	Rectangle {
-		id: mediaBubble
-
-		// Stays while its player is open, so pausing from it does not pull
-		// the player away from under the pointer.
-		readonly property bool shown: !!Island.player && ((Island.player.isPlaying ?? false) || root.mediaOpen)
-			&& root.mode !== "expanded"
-
-		// Beside the island; while the island is tucked away, alone at the
-		// top centre. It moves between the two with the island's morph, and
-		// follows the island exactly the rest of the time.
-		// While moving, it heads for where the island will end up, not where
-		// the growing island is at that moment.
-		x: root.tucked ? (parent.width - width) / 2
-			: mediaBubble.moving ? parent.width / 2 + island.anchors.horizontalCenterOffset - root.target.width / 2 - width - 8
-			: island.x - width - 8
-		y: root.tucked ? 12 : Config.barMargin
-		property bool moving: false
-		Behavior on x {
-			enabled: mediaBubble.moving
-			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
-		}
-		Behavior on y {
-			enabled: mediaBubble.moving
-			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
-		}
-		Timer {
-			id: bubbleMove
-			interval: Config.growIn
-			onTriggered: mediaBubble.moving = false
-		}
-		Connections {
-			target: root
-			function onTuckedChanged() {
-				mediaBubble.moving = true;
-				bubbleMove.restart();
-			}
-		}
-		width: 38
-		height: 38
-		radius: width / 2
-		color: Config.bg
-		border.width: 1
-		border.color: root.mediaOpen ? Config.accent : Config.border
-
-		visible: opacity > 0
-		opacity: shown && !root.hidden ? 1 : 0
-		scale: shown ? 1 : 0.4
-		Behavior on opacity { NumberAnimation { duration: mediaBubble.shown ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
-		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot } }
-		Behavior on border.color { ColorAnimation { duration: Config.animFast } }
-
-		Cover {
-			anchors.centerIn: parent
-			width: parent.width - 6
-			height: width
-			radius: width / 2
-			spin: Island.player?.isPlaying ?? false
-			// Thumps with the bass.
-			scale: 1 + Visualizer.bass * 0.08
-		}
-
-		HoverHandler { id: mediaHover }
-
-		MouseArea {
-			anchors.fill: parent
-			cursorShape: Qt.PointingHandCursor
-			onClicked: if (Island.player?.canTogglePlaying) Island.player.togglePlaying()
-			onWheel: wheel => {
-				const p = Island.player;
-				if (!p) return;
-				if (wheel.angleDelta.y < 0 && p.canGoNext) p.next();
-				else if (wheel.angleDelta.y > 0 && p.canGoPrevious) p.previous();
-			}
-		}
-	}
-
-	// ---- lyrics beside the cover ----
-	// While the island is tucked away and the cover sits alone at the top
-	// centre: the line being sung, under it, as faint text with a shadow.
-	Item {
-		id: tuckedLyric
-
-		readonly property string line: Config.lyrics && Lyrics.lines.length
-			? (Lyrics.lines[Lyrics.index]?.text ?? "") : ""
-		readonly property bool wanted: root.tucked && mediaBubble.shown && !root.hidden && line !== ""
-
-		// Centred under the cover, clear of the visualizer ring.
-		width: Math.min(lyricText.implicitWidth, parent.width - 16)
-		x: mediaBubble.x + mediaBubble.width / 2 - width / 2
-		y: mediaBubble.y + mediaBubble.height + 14
-		height: lyricText.implicitHeight
-
-		visible: opacity > 0
-		// Kept quiet, so it reads as a caption rather than a headline.
-		opacity: wanted ? 0.6 : 0
-		Behavior on opacity { NumberAnimation { duration: tuckedLyric.wanted ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
-
-		layer.enabled: true
-		layer.effect: MultiEffect {
-			shadowEnabled: true
-			shadowColor: "#000000"
-			shadowOpacity: 1
-			shadowBlur: 0.9
-			blurMax: 24
-			shadowScale: 1.04
-			shadowVerticalOffset: 2
-		}
-
-		Label {
-			id: lyricText
-			width: parent.width
-			text: tuckedLyric.line
-			color: "white"
-			font.pixelSize: Config.fontSize
-			font.bold: true
-			elide: Text.ElideRight
-			transformOrigin: Item.Center
-
-			horizontalAlignment: Text.AlignHCenter
-			// Each new line arrives the island's way.
-			onTextChanged: lyricIn.restart()
-			ParallelAnimation {
-				id: lyricIn
-				NumberAnimation { target: lyricText; property: "opacity"; from: 0; to: 1; duration: Config.growFadeIn; easing.type: Easing.OutCubic }
-				NumberAnimation { target: lyricText; property: "scale"; from: 0.92; to: 1; duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
-			}
-		}
-	}
-
-	// Open while the pointer is on the cover or the card, and a moment after
-	// it leaves, so crossing the gap between them does not close it.
-	readonly property bool mediaWanted: mediaBubble.shown
-		&& (mediaHover.hovered || (root.mediaOpen && hover.hovered))
-	property bool mediaOpen: false
-	onMediaWantedChanged: {
-		if (root.mediaWanted) {
-			mediaCloser.stop();
-			root.mediaOpen = true;
-		} else {
-			mediaCloser.restart();
-		}
-	}
-
-	Timer {
-		id: mediaCloser
-		interval: 280
-		onTriggered: root.mediaOpen = root.mediaWanted
-	}
 
 	// ================================================================
 	// Pages
@@ -2656,6 +2426,148 @@ PanelWindow {
 
 	// Album art, or a note on a tinted disc. Spins slowly like a record when
 	// asked to.
+	// The player: cover, track, seek and controls. In the island, and in the
+	// corner while the island is tucked away.
+	Component {
+		id: playerCardComponent
+
+		ColumnLayout {
+			id: playerCard
+			readonly property var p: Island.player
+			spacing: 10
+
+			RowLayout {
+				Layout.fillWidth: true
+				spacing: 12
+
+				Cover {
+					Layout.preferredWidth: 76
+					Layout.preferredHeight: 76
+					radius: 14
+				}
+
+				ColumnLayout {
+					Layout.fillWidth: true
+					Layout.minimumWidth: 0
+					spacing: 1
+
+					Label {
+						Layout.fillWidth: true
+						text: playerCard.p?.identity ?? ""
+						color: Config.accent
+						font.pixelSize: Config.fontSize - 4
+						font.capitalization: Font.AllUppercase
+						font.letterSpacing: 1
+						elide: Text.ElideRight
+					}
+
+					Label {
+						Layout.fillWidth: true
+						text: playerCard.p?.trackTitle || "Unknown"
+						font.bold: true
+						wrapMode: Text.Wrap
+						maximumLineCount: 2
+						elide: Text.ElideRight
+					}
+
+					Label {
+						Layout.fillWidth: true
+						text: playerCard.p?.trackArtist ?? ""
+						visible: text !== ""
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 2
+						elide: Text.ElideRight
+					}
+
+					Item { Layout.fillHeight: true }
+
+					Bars {
+						Layout.preferredWidth: 40
+						Layout.preferredHeight: 14
+						playing: playerCard.p?.isPlaying ?? false
+						count: 7
+					}
+				}
+			}
+
+			ColumnLayout {
+				Layout.fillWidth: true
+				spacing: 1
+				visible: playerCard.p?.lengthSupported ?? false
+
+				Slider {
+					Layout.fillWidth: true
+					value: playerCard.p && playerCard.p.length > 0 ? playerCard.p.position / playerCard.p.length : 0
+					enabled: playerCard.p?.canSeek ?? false
+					onMoved: v => { if (playerCard.p) playerCard.p.position = v * playerCard.p.length; }
+				}
+
+				RowLayout {
+					Layout.fillWidth: true
+
+					Label {
+						text: Island.format((playerCard.p?.position ?? 0) * 1000)
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 4
+						font.features: ({ "tnum": 1 })
+					}
+
+					Item { Layout.fillWidth: true }
+
+					Label {
+						text: "-" + Island.format(((playerCard.p?.length ?? 0) - (playerCard.p?.position ?? 0)) * 1000)
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 4
+						font.features: ({ "tnum": 1 })
+					}
+				}
+			}
+
+			RowLayout {
+				Layout.alignment: Qt.AlignHCenter
+				spacing: 12
+
+				Round {
+					icon: "\uf074"   // shuffle
+					size: 30
+					active: playerCard.p?.shuffle ?? false
+					enabled: playerCard.p?.shuffleSupported ?? false
+					onClicked: playerCard.p.shuffle = !playerCard.p.shuffle
+				}
+
+				Round {
+					icon: Config.icons.prev
+					size: 34
+					enabled: playerCard.p?.canGoPrevious ?? false
+					onClicked: playerCard.p.previous()
+				}
+
+				Round {
+					icon: playerCard.p?.isPlaying ? Config.icons.pause : Config.icons.play
+					size: 42
+					filled: true
+					enabled: playerCard.p?.canTogglePlaying ?? false
+					onClicked: playerCard.p.togglePlaying()
+				}
+
+				Round {
+					icon: Config.icons.next
+					size: 34
+					enabled: playerCard.p?.canGoNext ?? false
+					onClicked: playerCard.p.next()
+				}
+
+				Round {
+					icon: Config.icons.lyrics
+					size: 30
+					active: Lyrics.shown
+					enabled: Config.lyrics
+					onClicked: Lyrics.toggle()
+				}
+			}
+		}
+	}
+
 	component Cover: ClippingRectangle {
 		id: cover
 		property bool spin: false
@@ -2680,19 +2592,26 @@ PanelWindow {
 			visible: status === Image.Ready
 		}
 
-		RotationAnimation on rotation {
-			running: cover.spin && cover.radius >= cover.width / 2 - 1
-			loops: Animation.Infinite
-			from: 0
-			to: 360
-			duration: 12000
+		// Turned a step with each audio reading rather than by an animation of
+		// its own, which would redraw at the monitor's full rate all day.
+		property real last: 0
+		Connections {
+			target: Visualizer
+			enabled: cover.spin
+			function onFrame() {
+				const now = Date.now();
+				const step = Math.min(100, now - cover.last);
+				cover.last = now;
+				cover.rotation = (cover.rotation + step * 0.03) % 360;
+			}
 		}
 	}
 
-	// A small equaliser: bars bouncing while playing, flat while paused.
 	component Bars: Row {
 		id: bars
 		property bool playing: false
+		// Off while it is out of sight, so it costs nothing there.
+		property bool awake: true
 		property int count: 5
 
 		spacing: 2
@@ -2706,7 +2625,7 @@ PanelWindow {
 				width: (bars.width - (bars.count - 1) * bars.spacing) / bars.count
 				// The real music while the visualizer is running, a gentle
 				// made-up bounce otherwise.
-				readonly property var live: Visualizer.levels
+				readonly property var live: bars.visible && bars.awake ? Visualizer.levels : []
 				height: bars.height * (bars.playing && live.length
 					? Math.max(0.15, Math.min(1, live[Math.floor(bar.index * live.length / bars.count)]))
 					: level)
@@ -2717,7 +2636,8 @@ PanelWindow {
 				property real level: 0.2
 
 				SequentialAnimation on level {
-					running: bars.playing
+					// Only when there is no real music to follow.
+					running: bars.playing && bars.visible && bars.awake && !bar.live.length
 					loops: Animation.Infinite
 					NumberAnimation { to: 0.3 + ((bar.index * 37) % 7) / 10; duration: 260 + bar.index * 47; easing.type: Easing.InOutSine }
 					NumberAnimation { to: 0.15 + ((bar.index * 13) % 5) / 10; duration: 220 + bar.index * 31; easing.type: Easing.InOutSine }
