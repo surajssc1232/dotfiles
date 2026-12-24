@@ -21,7 +21,8 @@ import qs.widgets
 // While music plays, its cover spins in a circle on the left; hovering it
 // opens the player (cover, track, seek, controls), and it folds back into
 // the circle when the pointer leaves. Click it to play/pause, scroll for
-// next/previous.
+// next/previous. While the island is tucked away the cover lets clicks
+// through; push the pointer to the top edge to get at it.
 //
 // Expanded, it has four pages: home, controls, timer and system.
 // Nothing of the old top bar is shown twice: what the island already shows
@@ -501,12 +502,14 @@ PanelWindow {
 
 	// Only the pill (and the bubble) take input; the rest of this large
 	// surface lets clicks through to whatever is underneath.
-	// Tucked away, only a strip along the top edge, to bring it back.
+	// Tucked away, only a strip along the top edge, to bring it back: the
+	// cover left spinning there is just a picture, so the browser tabs (or
+	// whatever else is) under it can be clicked.
 	mask: Region {
 		item: root.hidden || root.tucked ? null : island
 
 		Region { item: bubble.visible && !root.hidden && !root.tucked ? bubble : null }
-		Region { item: mediaBubble.visible && !root.hidden ? mediaBubble : null }
+		Region { item: mediaBubble.visible && !root.hidden && !root.tucked ? mediaBubble : null }
 		Region { item: root.tucked && !root.hidden ? edge : null }
 	}
 
