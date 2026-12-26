@@ -126,14 +126,23 @@ Singleton {
 	readonly property var battery: UPower.displayDevice
 	readonly property bool laptop: root.battery?.isLaptopBattery ?? false
 	readonly property int batteryPercent: root.battery ? Math.round(root.battery.percentage * 100) : 0
-	readonly property bool charging: root.battery?.state === UPowerDeviceState.Charging
-		|| root.battery?.state === UPowerDeviceState.FullyCharged
-		|| root.battery?.state === UPowerDeviceState.PendingCharge
+	// Whether the charger is in, not the battery's own state: a full battery on
+	// AC keeps flicking to "discharging" for a few seconds as it tops up.
+	readonly property bool charging: root.laptop && !UPower.onBattery
 
 	property bool chargingSeen: false
 	property bool chargingReady: false
 
-	onChargingChanged: {
+	onChargingChanged: chargingSettle.restart()
+
+	// Announce only a state that has held, so a loose plug doesn't spam.
+	Timer {
+		id: chargingSettle
+		interval: 1500
+		onTriggered: root.announceCharging()
+	}
+
+	function announceCharging() {
 		if (!root.laptop || !root.chargingReady || root.charging === root.chargingSeen) return;
 		root.chargingSeen = root.charging;
 		root.announce(root.charging ? "charging" : "battery", Config.icons.charging,
