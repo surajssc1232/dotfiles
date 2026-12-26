@@ -119,18 +119,34 @@ PanelWindow {
 		? (Island.flash?.notification?.actions ?? []).filter(a => a.identifier !== "default" && a.text).slice(0, 3)
 		: []
 
+	// A flash is laid out at its final width from the start, so its text
+	// does not rewrap while the island is still growing.
+	readonly property int flashWidth: root.isNotification ? 420 : 320
+
+	// The open island is as tall as the page it shows, up to what the window
+	// has room for; past that the page scrolls. The fixed heights only stand
+	// in until a page has been built.
+	readonly property int openWidth: 520
+	readonly property int chrome: 16 + 36 + 14 + 16   // margins, tabs and the gap under them
+	readonly property int pageRoom: 548 - root.chrome
+	readonly property int pageHeight: {
+		const loader = ({ home: homeLoader, controls: controlsLoader, timer: timerLoader, system: systemLoader })[Island.page];
+		const fallback = ({ home: 330, controls: 384, timer: 300, system: 296 })[Island.page];
+		return Math.min(root.pageRoom, loader && loader.implicitHeight > 0 ? Math.ceil(loader.implicitHeight) : fallback);
+	}
+
 	readonly property size target: {
 		if (root.tucked) return Qt.size(120, 12);
 		switch (root.mode) {
-		case "expanded": return Qt.size(500, Island.page === "controls" ? 520 : 400);
+		case "expanded": return Qt.size(root.openWidth, root.chrome + root.pageHeight);
 		case "osd": return Qt.size(290, 40);
-		case "flash": return root.isNotification
-			? Qt.size(420, root.flashActions.length ? 96 : 56) : Qt.size(320, 46);
+		case "flash": return Qt.size(root.flashWidth, !root.isNotification ? 46
+			: Math.max(58, flashText.implicitHeight + 20) + (root.flashActions.length ? 38 : 0));
 		case "recording": return Qt.size(210, 36);
 		case "rebuild": return Qt.size(350, 46);
 		case "timer": return Qt.size(230, 36);
 		case "stopwatch": return Qt.size(200, 36);
-		default: return Qt.size(idleRow.implicitWidth + 36, 34);
+		default: return Qt.size(idleRow.implicitWidth + 28, 34);
 		}
 	}
 
@@ -150,7 +166,7 @@ PanelWindow {
 
 	// Wide enough for the player beside the island.
 	implicitWidth: 1200
-	implicitHeight: 560
+	implicitHeight: 600
 
 	color: "transparent"
 
@@ -909,7 +925,7 @@ PanelWindow {
 			RowLayout {
 				id: idleRow
 				anchors.centerIn: parent
-				spacing: 8
+				spacing: 11
 
 				// Workspaces on this monitor; click one to go there.
 				Row {
@@ -923,8 +939,11 @@ PanelWindow {
 							id: wsDot
 							required property var modelData
 
-							width: Math.max(18, wsLabel.implicitWidth + 10)
-							height: 20
+							// The one in use is wider, so it stands out by
+							// shape as well as colour.
+							width: Math.max(wsDot.modelData.active ? 30 : 20, wsLabel.implicitWidth + 12)
+							height: 22
+							Behavior on width { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
 							cursorShape: Qt.PointingHandCursor
 							hoverEnabled: true
 							onClicked: Niri.focus(wsDot.modelData)
@@ -932,7 +951,7 @@ PanelWindow {
 							Rectangle {
 								anchors.fill: parent
 								radius: height / 2
-								color: wsDot.modelData.active ? Qt.alpha(Config.accent, 0.28)
+								color: wsDot.modelData.active ? Config.accent
 									: wsDot.containsMouse ? Config.hover(Config.bg) : "transparent"
 								border.width: wsDot.modelData.urgent ? 1 : 0
 								border.color: Config.red
@@ -943,8 +962,8 @@ PanelWindow {
 								id: wsLabel
 								anchors.centerIn: parent
 								text: wsDot.modelData.name || wsDot.modelData.idx
-								color: wsDot.modelData.active ? Config.accent
-									: wsDot.modelData.windows.length ? Config.fg : Config.fgDim
+								color: wsDot.modelData.active ? Config.bg
+									: wsDot.modelData.windows.length ? Config.fg : Qt.alpha(Config.fgDim, 0.55)
 								font.bold: wsDot.modelData.active
 								font.pixelSize: Config.fontSize - 2
 							}
@@ -952,14 +971,14 @@ PanelWindow {
 					}
 				}
 
-				Dot { visible: Niri.available }
+				IslandDivider { visible: Niri.available }
 
 				Label {
 					text: Qt.formatTime(clock.date, Config.clockFormat)
 					font.bold: true
+					font.pixelSize: Config.fontSize + 1
+					font.features: ({ "tnum": 1 })
 				}
-
-				Dot {}
 
 				Label {
 					text: Qt.formatDate(clock.date, Config.dateFormat)
@@ -967,7 +986,7 @@ PanelWindow {
 					font.pixelSize: Config.fontSize - 1
 				}
 
-				Dot { visible: Weather.valid }
+				IslandDivider { visible: Weather.valid || Island.laptop }
 
 				Label {
 					visible: Weather.valid
@@ -978,8 +997,9 @@ PanelWindow {
 
 				Label {
 					visible: Island.laptop
-					text: (Island.charging ? Config.icons.charging + " " : "") + Island.batteryPercent + "%"
-					color: Island.batteryPercent <= 15 && !Island.charging ? Config.red : Config.fgDim
+					text: (Island.charging ? Config.icons.charging
+						: Config.icons.battery[Math.min(4, Math.floor(Island.batteryPercent / 21))]) + " " + Island.batteryPercent + "%"
+					color: Island.charging ? Config.green : Island.batteryPercent <= 15 ? Config.red : Config.fgDim
 					font.pixelSize: Config.fontSize - 1
 				}
 
@@ -1050,7 +1070,8 @@ PanelWindow {
 					horizontalAlignment: Text.AlignRight
 					text: Osd.kind === "mic" ? (osdFace.muted ? "off" : "on")
 						: osdFace.muted ? "mute" : Math.round(osdFace.fraction * 100) + "%"
-					color: Config.fgDim
+					color: osdFace.muted ? Config.fgDim : Config.fg
+					font.bold: true
 					font.pixelSize: Config.fontSize - 1
 					font.features: ({ "tnum": 1 })
 				}
@@ -1062,20 +1083,16 @@ PanelWindow {
 			on: root.mode === "flash"
 
 			RowLayout {
-				anchors.left: parent.left
-				anchors.right: parent.right
-				anchors.top: parent.top
-				height: root.isNotification ? 56 : parent.height
-				anchors.leftMargin: root.isNotification ? 9 : 14
-				anchors.rightMargin: 18
-				spacing: 10
+				x: root.isNotification ? 10 : 12
+				width: root.flashWidth - x - 18
+				height: root.isNotification ? Math.max(58, flashText.implicitHeight + 20) : 46
+				spacing: 12
 
-				Rectangle {
-					Layout.preferredWidth: root.isNotification ? 38 : 26
+				ClippingRectangle {
+					Layout.preferredWidth: root.isNotification ? 38 : 28
 					Layout.preferredHeight: Layout.preferredWidth
-					radius: width / 2
+					radius: root.isNotification ? 12 : width / 2
 					color: Qt.alpha(flashTint.color, 0.18)
-					clip: true
 
 					Image {
 						id: flashImage
@@ -1109,16 +1126,50 @@ PanelWindow {
 				}
 
 				Column {
+					id: flashText
 					Layout.fillWidth: true
 					Layout.minimumWidth: 0
-					spacing: 0
+					spacing: root.isNotification ? 2 : 0
 
-					Label {
+					// The title, and who sent it.
+					Item {
 						width: parent.width
-						text: Island.flash?.title ?? ""
-						font.bold: true
-						font.pixelSize: Config.fontSize - (root.isNotification ? 0 : 1)
-						elide: Text.ElideRight
+						height: flashTitle.implicitHeight
+
+						Label {
+							id: flashTitle
+							anchors.left: parent.left
+							anchors.right: flashApp.left
+							anchors.rightMargin: flashApp.named ? 10 : 0
+							text: Island.flash?.title ?? ""
+							font.bold: true
+							font.pixelSize: Config.fontSize - (root.isNotification ? 0 : 1)
+							elide: Text.ElideRight
+						}
+
+						// Measured apart from the label: one that elides cannot
+						// size itself from its own implicitWidth.
+						TextMetrics {
+							id: appSize
+							font: flashApp.font
+							text: flashApp.text
+						}
+
+						Label {
+							id: flashApp
+							anchors.right: parent.right
+							anchors.baseline: flashTitle.baseline
+							// Not read back from `visible`, which is also false
+							// while the whole face is still faded out.
+							readonly property bool named: root.isNotification && text !== "" && text !== flashTitle.text
+							width: named ? Math.min(110, Math.ceil(appSize.advanceWidth) + 2) : 0
+							visible: named
+							text: Island.flash?.notification?.appName ?? ""
+							textFormat: Text.PlainText
+							color: Config.fgDim
+							font.pixelSize: Config.fontSize - 4
+							elide: Text.ElideRight
+						}
 					}
 
 					Label {
@@ -1126,9 +1177,10 @@ PanelWindow {
 						text: Island.flash?.detail ?? ""
 						visible: text !== ""
 						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 3
+						font.pixelSize: Config.fontSize - (root.isNotification ? 2 : 3)
+						wrapMode: root.isNotification ? Text.Wrap : Text.NoWrap
 						elide: Text.ElideRight
-						maximumLineCount: 1
+						maximumLineCount: root.isNotification ? 2 : 1
 					}
 				}
 
@@ -1145,7 +1197,7 @@ PanelWindow {
 				anchors.bottom: parent.bottom
 				anchors.bottomMargin: 10
 				anchors.left: parent.left
-				anchors.leftMargin: 56
+				anchors.leftMargin: 60
 				spacing: 6
 				visible: root.flashActions.length > 0
 
@@ -1368,57 +1420,128 @@ PanelWindow {
 			ColumnLayout {
 				anchors.fill: parent
 				anchors.margins: 16
-				spacing: 12
+				spacing: 14
 
-				// Tabs and close.
+				// Tabs, then lock, power and close.
 				RowLayout {
 					Layout.fillWidth: true
+					Layout.fillHeight: false
 					spacing: 6
 
-					Repeater {
-						model: [
-							{ id: "home", icon: "\uf015", name: "Home" },
-							{ id: "controls", icon: Config.icons.mixer, name: "Controls" },
-							{ id: "timer", icon: Config.icons.clockFace, name: "Timer" },
-							{ id: "system", icon: Config.icons.cpu, name: "System" }
-						]
+					// One track with a highlight that slides to the page in
+					// use. Scrolling over it steps through the pages.
+					Rectangle {
+						id: tabs
+						readonly property int current: Island.pages.indexOf(Island.page)
+						readonly property real cell: (width - 6) / Island.pages.length
 
-						delegate: Chip {
-							required property var modelData
-							icon: modelData.icon
-							text: Island.page === modelData.id ? modelData.name : ""
-							active: Island.page === modelData.id
-							onClicked: Island.page = modelData.id
+						Layout.fillWidth: true
+						Layout.preferredHeight: 36
+						radius: height / 2
+						color: Config.surfaceGroup
+
+						Rectangle {
+							x: 3 + tabs.current * tabs.cell
+							y: 3
+							width: tabs.cell
+							height: parent.height - 6
+							radius: height / 2
+							color: Config.accent
+							Behavior on x { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
+						}
+
+						Row {
+							x: 3
+							y: 3
+							height: parent.height - 6
+
+							Repeater {
+								model: [
+									{ id: "home", icon: "\uf015", name: "Home" },
+									{ id: "controls", icon: Config.icons.mixer, name: "Controls" },
+									{ id: "timer", icon: Config.icons.clockFace, name: "Timer" },
+									{ id: "system", icon: Config.icons.cpu, name: "System" }
+								]
+
+								delegate: MouseArea {
+									id: tab
+									required property var modelData
+									readonly property bool current: Island.page === modelData.id
+									readonly property color ink: tab.current ? Config.bg
+										: tab.containsMouse ? Config.fg : Config.fgDim
+
+									width: tabs.cell
+									height: parent.height
+									hoverEnabled: true
+									cursorShape: Qt.PointingHandCursor
+									onClicked: Island.page = tab.modelData.id
+
+									Row {
+										anchors.centerIn: parent
+										spacing: 6
+
+										Label {
+											anchors.verticalCenter: parent.verticalCenter
+											text: tab.modelData.icon
+											color: tab.ink
+											font.pixelSize: Config.fontSize - 2
+										}
+
+										Label {
+											anchors.verticalCenter: parent.verticalCenter
+											text: tab.modelData.name
+											color: tab.ink
+											font.bold: tab.current
+											font.pixelSize: Config.fontSize - 2
+										}
+									}
+								}
+							}
+						}
+
+						// One page per wheel notch, however finely a touchpad
+						// reports it.
+						WheelHandler {
+							property real turned: 0
+							acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+							onWheel: event => {
+								turned += event.angleDelta.y;
+								if (Math.abs(turned) < 120) return;
+								const next = tabs.current + (turned > 0 ? -1 : 1);
+								turned = 0;
+								if (next >= 0 && next < Island.pages.length) Island.page = Island.pages[next];
+							}
 						}
 					}
 
-					Item { Layout.fillWidth: true }
-
-					Chip {
+					Round {
 						icon: Config.icons.lock
+						size: 32
 						onClicked: root.lock()
 					}
 
-					Chip {
+					Round {
 						icon: Config.icons.power
+						size: 32
 						onClicked: root.openSession()
 					}
 
-					Chip {
+					Round {
 						icon: Config.icons.close
+						size: 32
 						onClicked: Island.expanded = false
 					}
 				}
 
-				// Pages, cross-faded.
+				// Pages, sliding past each other.
 				Item {
 					Layout.fillWidth: true
 					Layout.fillHeight: true
 
-					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { HomePage { on: Island.page === "home" } } }
-					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { ControlsPage { on: Island.page === "controls" } } }
-					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { TimerPage { on: Island.page === "timer" } } }
-					Loader { anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { SystemPage { on: Island.page === "system" } } }
+					Loader { id: homeLoader; anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { HomePage { index: 0; on: Island.page === "home" } } }
+					Loader { id: controlsLoader; anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { ControlsPage { index: 1; on: Island.page === "controls" } } }
+					Loader { id: timerLoader; anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { TimerPage { index: 2; on: Island.page === "timer" } } }
+					Loader { id: systemLoader; anchors.fill: parent; asynchronous: true; active: root.pagesLoaded; sourceComponent: Component { SystemPage { index: 3; on: Island.page === "system" } } }
 				}
 			}
 		}
@@ -1531,95 +1654,196 @@ PanelWindow {
 		}
 		readonly property var latest: Notifs.entries[0] ?? null
 
+		implicitHeight: scroller.contentHeight
+
 		Scroller {
+			id: scroller
 			spacing: 10
 
-			// Clock and weather.
-			RowLayout {
+			// Clock and date: opens the calendar.
+			MouseArea {
 				Layout.fillWidth: true
-				spacing: 12
+				Layout.preferredHeight: 58
+				cursorShape: Qt.PointingHandCursor
+				onClicked: root.openCalendar()
 
-				// Clock: opens the calendar.
-				MouseArea {
-					Layout.fillWidth: true
-					Layout.minimumWidth: 0
-					implicitHeight: clockCol.implicitHeight
-					cursorShape: Qt.PointingHandCursor
-					onClicked: root.openCalendar()
+				Label {
+					id: bigClock
+					anchors.left: parent.left
+					anchors.leftMargin: 4
+					anchors.verticalCenter: parent.verticalCenter
+					text: Qt.formatTime(clock.date, Config.clockFormat)
+					font.pixelSize: 52
+					font.bold: true
+					font.letterSpacing: -1
+					font.features: ({ "tnum": 1 })
+				}
+
+				Column {
+					anchors.left: bigClock.right
+					anchors.leftMargin: 24
+					anchors.right: parent.right
+					anchors.rightMargin: 4
+					anchors.verticalCenter: parent.verticalCenter
+					spacing: 1
+
+					Label {
+						width: parent.width
+						horizontalAlignment: Text.AlignRight
+						text: Qt.formatDate(clock.date, "dddd")
+						color: Config.accent
+						font.bold: true
+						font.pixelSize: Config.fontSize + 2
+					}
+
+					Label {
+						width: parent.width
+						horizontalAlignment: Text.AlignRight
+						text: Qt.formatDate(clock.date, "d MMMM yyyy")
+					}
+
+					// The focused window, as the bar's title showed it.
+					Label {
+						width: parent.width
+						horizontalAlignment: Text.AlignRight
+						readonly property var focusedWin: ToplevelManager.activeToplevel
+						text: focusedWin ? (focusedWin.title || focusedWin.appId || "") : "Desktop"
+						textFormat: Text.PlainText
+						color: Config.fgDim
+						font.pixelSize: Config.fontSize - 3
+						elide: Text.ElideRight
+						maximumLineCount: 1
+					}
+				}
+			}
+
+			// Weather now and over the next hours: opens the full panel.
+			Card {
+				Layout.fillWidth: true
+				Layout.preferredHeight: 86
+				visible: Weather.valid
+				clickable: true
+				onClicked: root.openWeather()
+
+				RowLayout {
+					anchors.fill: parent
+					anchors.leftMargin: 14
+					anchors.rightMargin: 10
+					spacing: 14
+
+					Label {
+						text: Weather.icon
+						font.pixelSize: 34
+						color: Config.yellow
+					}
 
 					Column {
-						id: clockCol
-						width: parent.width
-						spacing: 0
+						Layout.fillWidth: true
+						Layout.minimumWidth: 0
+						spacing: 1
 
-						Label {
-							text: Qt.formatTime(clock.date, "hh:mm")
-							font.pixelSize: 44
-							font.bold: true
-							font.features: ({ "tnum": 1 })
+						Row {
+							spacing: 8
+
+							Label {
+								id: tempNow
+								text: Math.round(Weather.temperature) + "°"
+								font.bold: true
+								font.pixelSize: Config.fontSize + 9
+							}
+
+							Label {
+								anchors.baseline: tempNow.baseline
+								visible: Weather.forecast.length > 0
+								text: Weather.forecast.length
+									? Math.round(Weather.forecast[0].max) + "° / " + Math.round(Weather.forecast[0].min) + "°" : ""
+								color: Config.fgDim
+								font.pixelSize: Config.fontSize - 2
+							}
 						}
 
-						Label {
-							text: Qt.formatDate(clock.date, "dddd, d MMMM") + "  " + Config.icons.chevronRight
-							color: Config.fgDim
-						}
-
-						// The focused window, as the bar's title showed it.
 						Label {
 							width: parent.width
-							readonly property var focusedWin: ToplevelManager.activeToplevel
-							text: Config.icons.window + "  " + (focusedWin ? (focusedWin.title || focusedWin.appId || "") : "Desktop")
+							text: [Weather.summary, Weather.place].filter(t => t).join("  ·  ")
 							color: Config.fgDim
-							font.pixelSize: Config.fontSize - 3
+							font.pixelSize: Config.fontSize - 2
 							elide: Text.ElideRight
-							topPadding: 4
+						}
+					}
+
+					Row {
+						Repeater {
+							// Every other hour, which reaches further ahead.
+							model: Weather.hourly.filter((h, i) => i % 2 === 1).slice(0, 5)
+
+							Column {
+								required property var modelData
+								width: 44
+								spacing: 5
+
+								Label {
+									anchors.horizontalCenter: parent.horizontalCenter
+									text: String(modelData.hour).slice(0, 5)
+									color: Config.fgDim
+									font.pixelSize: Config.fontSize - 4
+								}
+
+								Label {
+									anchors.horizontalCenter: parent.horizontalCenter
+									text: Weather.iconFor(modelData.code)
+									font.pixelSize: Config.fontSize + 2
+								}
+
+								Label {
+									anchors.horizontalCenter: parent.horizontalCenter
+									text: Math.round(modelData.temp) + "°"
+									font.bold: true
+									font.pixelSize: Config.fontSize - 2
+								}
+							}
 						}
 					}
 				}
+			}
 
-				// Weather: opens the full weather panel.
+			// Today's events and the next to-do, side by side.
+			RowLayout {
+				Layout.fillWidth: true
+				spacing: 10
+
+				// Opens the calendar.
 				Card {
-					Layout.preferredWidth: 190
-					Layout.preferredHeight: 78
-					visible: Weather.valid
+					Layout.fillWidth: true
+					Layout.preferredWidth: 1
+					Layout.preferredHeight: 56
 					clickable: true
-					onClicked: root.openWeather()
+					onClicked: root.openCalendar()
 
 					RowLayout {
 						anchors.fill: parent
-						anchors.margins: 10
-						spacing: 10
+						anchors.margins: 11
+						spacing: 11
 
-						Label {
-							text: Weather.icon
-							font.pixelSize: 30
-							color: Config.yellow
-						}
+						Badge { icon: Config.icons.calendar; tint: Config.blue }
 
 						Column {
 							Layout.fillWidth: true
 							Layout.minimumWidth: 0
-
-							Label {
-								text: Math.round(Weather.temperature) + "°"
-									+ (Weather.forecast.length
-										? "  " + Math.round(Weather.forecast[0].max) + "° / " + Math.round(Weather.forecast[0].min) + "°"
-										: "")
-								font.bold: true
-							}
+							spacing: 1
 
 							Label {
 								width: parent.width
-								text: Weather.summary
-								color: Config.fgDim
-								font.pixelSize: Config.fontSize - 2
+								text: today.length ? today[0].title : "No events"
+								textFormat: Text.PlainText
+								font.pixelSize: Config.fontSize - 1
 								elide: Text.ElideRight
 							}
 
 							Label {
 								width: parent.width
-								text: Weather.place
-								visible: text !== ""
+								text: today.length
+									? (today[0].time || "All day") + (today.length > 1 ? "  ·  +" + (today.length - 1) + " more" : "")
+									: "Free for today"
 								color: Config.fgDim
 								font.pixelSize: Config.fontSize - 3
 								elide: Text.ElideRight
@@ -1627,95 +1851,61 @@ PanelWindow {
 						}
 					}
 				}
-			}
 
-			// Today's events: opens the calendar.
-			Card {
-				Layout.fillWidth: true
-				Layout.preferredHeight: 52
-				clickable: true
-				onClicked: root.openCalendar()
+				// To-dos: the next one, with a button to tick it off. Opens the
+				// launcher's list of them.
+				Card {
+					id: todoCard
+					readonly property var next: Reminders.open[0] ?? null
 
-				RowLayout {
-					anchors.fill: parent
-					anchors.margins: 10
-					spacing: 10
-
-					Badge { icon: Config.icons.calendar; tint: Config.blue }
-
-					Column {
-						Layout.fillWidth: true
-						Layout.minimumWidth: 0
-
-						Label {
-							width: parent.width
-							text: today.length ? today[0].title : "Nothing else today"
-							font.pixelSize: Config.fontSize - 1
-							elide: Text.ElideRight
-						}
-
-						Label {
-							width: parent.width
-							text: today.length
-								? (today[0].time || "All day") + (today.length > 1 ? "  ·  +" + (today.length - 1) + " more" : "")
-								: "No upcoming events"
-							color: Config.fgDim
-							font.pixelSize: Config.fontSize - 3
-						}
-					}
-				}
-			}
-
-			// To-dos: the next one, with a button to tick it off. Opens the
-			// launcher's list of them.
-			Card {
-				id: todoCard
-				readonly property var next: Reminders.open[0] ?? null
-
-				Layout.fillWidth: true
-				Layout.preferredHeight: 52
-				clickable: true
-				onClicked: {
-					Island.expanded = false;
-					Launcher.show("*");
-				}
-
-				RowLayout {
-					anchors.fill: parent
-					anchors.margins: 10
-					spacing: 10
-
-					Badge { icon: Config.icons.todo; tint: Config.green }
-
-					Column {
-						Layout.fillWidth: true
-						Layout.minimumWidth: 0
-
-						Label {
-							width: parent.width
-							text: todoCard.next?.text ?? "Nothing to do"
-							textFormat: Text.PlainText
-							font.pixelSize: Config.fontSize - 1
-							elide: Text.ElideRight
-						}
-
-						Label {
-							width: parent.width
-							text: !todoCard.next ? "Click to add a to-do or reminder"
-								: [Reminders.when(todoCard.next.at),
-									Reminders.open.length > 1 ? "+" + (Reminders.open.length - 1) + " more" : ""]
-									.filter(s => s).join("  ·  ") || "To-do"
-							color: Config.fgDim
-							font.pixelSize: Config.fontSize - 3
-							elide: Text.ElideRight
-						}
+					Layout.fillWidth: true
+					Layout.preferredWidth: 1
+					Layout.preferredHeight: 56
+					clickable: true
+					onClicked: {
+						Island.expanded = false;
+						Launcher.show("*");
 					}
 
-					Round {
-						visible: todoCard.next !== null
-						icon: Config.icons.check
-						size: 28
-						onClicked: Reminders.toggle(todoCard.next.id)
+					RowLayout {
+						anchors.fill: parent
+						anchors.margins: 11
+						spacing: 11
+
+						Badge { icon: Config.icons.todo; tint: Config.green }
+
+						Column {
+							Layout.fillWidth: true
+							Layout.minimumWidth: 0
+							spacing: 1
+
+							Label {
+								width: parent.width
+								text: todoCard.next?.text ?? "Nothing to do"
+								textFormat: Text.PlainText
+								font.pixelSize: Config.fontSize - 1
+								elide: Text.ElideRight
+							}
+
+							Label {
+								width: parent.width
+								text: !todoCard.next ? "Add a to-do"
+									: [Reminders.when(todoCard.next.at),
+										Reminders.open.length > 1 ? "+" + (Reminders.open.length - 1) + " more" : ""]
+										.filter(s => s).join("  ·  ") || "To-do"
+								color: Config.fgDim
+								font.pixelSize: Config.fontSize - 3
+								elide: Text.ElideRight
+							}
+						}
+
+						Round {
+							visible: todoCard.next !== null
+							icon: Config.icons.check
+							size: 28
+							base: Config.hover(Config.surfaceGroup)
+							onClicked: Reminders.toggle(todoCard.next.id)
+						}
 					}
 				}
 			}
@@ -1723,20 +1913,21 @@ PanelWindow {
 			// Latest notification.
 			Card {
 				Layout.fillWidth: true
-				Layout.preferredHeight: 52
+				Layout.preferredHeight: 56
 				clickable: true
 				onClicked: root.openNotifs()
 
 				RowLayout {
 					anchors.fill: parent
-					anchors.margins: 10
-					spacing: 10
+					anchors.margins: 11
+					spacing: 11
 
 					Badge { icon: Notifs.dnd ? Config.icons.bellOff : Config.icons.bell; tint: Config.accent }
 
 					Column {
 						Layout.fillWidth: true
 						Layout.minimumWidth: 0
+						spacing: 1
 
 						Label {
 							width: parent.width
@@ -1842,42 +2033,73 @@ PanelWindow {
 					}
 				}
 			}
-
-			Item { Layout.fillHeight: true }
 		}
 	}
 
 	// Everything the old control centre had, in the island's own tiles. A
 	// tile with an arrow has a menu: the arrow or a right-click opens it.
 	component ControlsPage: Face {
+		implicitHeight: scroller.contentHeight
+
 		Scroller {
+			id: scroller
 			spacing: 10
 
+			// ---- connections and modes, with what each is doing ----
 			GridLayout {
 				Layout.fillWidth: true
-				columns: 5
+				columns: 2
 				rowSpacing: 8
 				columnSpacing: 8
 
-				// ---- connections ----
-				Toggle {
+				IslandTile {
 					icon: Network.wifiEnabled ? Config.icons.wifi : Config.icons.wifiOff
-					text: Network.connected ? Network.activeSsid : "Wi-Fi"
+					title: "Wi-Fi"
+					status: !Network.wifiEnabled ? "Off" : Network.connected ? Network.activeSsid : "Not connected"
 					on: Network.wifiEnabled
-					hasMore: true
 					onClicked: Network.setWifiEnabled(!Network.wifiEnabled)
 					onMore: root.openWifi()
 				}
 
-				Toggle {
+				IslandTile {
 					icon: Config.icons.bluetooth
-					text: Bt.connectedDevices.length ? Bt.label(Bt.connectedDevices[0]) : "Bluetooth"
+					title: "Bluetooth"
+					status: !Bt.enabled ? "Off"
+						: Bt.connectedDevices.length === 0 ? "No devices"
+						: Bt.connectedDevices.length === 1 ? Bt.label(Bt.connectedDevices[0])
+						: Bt.connectedDevices.length + " devices"
 					on: Bt.enabled
 					enabled: Bt.available
-					hasMore: true
 					onClicked: Bt.setEnabled(!Bt.enabled)
 					onMore: root.openBluetooth()
 				}
+
+				IslandTile {
+					icon: Notifs.dnd ? Config.icons.bellOff : Config.icons.bell
+					title: "Silent"
+					status: Notifs.dnd ? "Notifications held" : "Off"
+					on: Notifs.dnd
+					onClicked: Notifs.toggleDnd()
+					onMore: root.openNotifs()
+				}
+
+				IslandTile {
+					icon: Power.icon(Power.profile)
+					title: "Power"
+					status: Power.available ? Power.title(Power.profile) : "Unavailable"
+					on: Power.profile === "performance"
+					enabled: Power.available && Power.profiles.length > 0
+					onClicked: root.openPower()
+					onMore: root.openPower()
+				}
+			}
+
+			// ---- the rest: switches above, things to open below ----
+			GridLayout {
+				Layout.fillWidth: true
+				columns: 6
+				rowSpacing: 8
+				columnSpacing: 8
 
 				Toggle {
 					icon: Config.icons.plane
@@ -1887,18 +2109,8 @@ PanelWindow {
 				}
 
 				Toggle {
-					icon: Notifs.dnd ? Config.icons.bellOff : Config.icons.bell
-					text: "Silent"
-					on: Notifs.dnd
-					hasMore: true
-					onClicked: Notifs.toggleDnd()
-					onMore: root.openNotifs()
-				}
-
-				Toggle {
 					icon: Config.icons.nightLight
-					text: (NightLight.auto ? "Auto " : "")
-						+ (NightLight.enabled ? NightLight.temperature + "K" : NightLight.auto ? "off" : "Night")
+					text: NightLight.auto ? "Auto" : "Night"
 					on: NightLight.enabled
 					onClicked: NightLight.toggle()
 
@@ -1909,7 +2121,6 @@ PanelWindow {
 					}
 				}
 
-				// ---- system ----
 				Toggle {
 					icon: "\uf0f4"   // coffee
 					text: "Awake"
@@ -1927,13 +2138,18 @@ PanelWindow {
 				}
 
 				Toggle {
-					icon: Power.icon(Power.profile)
-					text: Power.available ? Power.title(Power.profile) : "Power"
-					on: Power.profile === "performance"
-					enabled: Power.available && Power.profiles.length > 0
-					hasMore: true
-					onClicked: root.openPower()
-					onMore: root.openPower()
+					icon: Config.icons.music
+					text: "Lyrics"
+					on: Lyrics.shown
+					enabled: Config.lyrics
+					onClicked: Lyrics.toggle()
+				}
+
+				Toggle {
+					icon: Config.icons.apps
+					text: "Icons"
+					on: Desktop.enabled
+					onClicked: Desktop.toggle()
 				}
 
 				// Click records the whole screen (or stops); the arrow picks
@@ -1949,36 +2165,21 @@ PanelWindow {
 				}
 
 				Toggle {
-					icon: Config.icons.lyrics
-					text: "Lyrics"
-					on: Lyrics.shown
-					enabled: Config.lyrics
-					onClicked: Lyrics.toggle()
-				}
-
-				// ---- desktop ----
-				Toggle {
 					icon: Config.icons.image
 					text: "Wallpaper"
-					hasMore: true
 					onClicked: root.openWallpaper()
-					onMore: root.openWallpaper()
 				}
 
 				Toggle {
 					icon: Config.icons.palette
-					text: Config.theme.name ?? "Colors"
-					hasMore: true
+					text: "Theme"
 					onClicked: root.openThemes()
-					onMore: root.openThemes()
 				}
 
 				Toggle {
 					icon: Config.icons.cpu
 					text: "Processes"
-					hasMore: true
 					onClicked: root.openProcesses()
-					onMore: root.openProcesses()
 				}
 
 				Toggle {
@@ -1990,77 +2191,95 @@ PanelWindow {
 					}
 				}
 
+				// Closes first, so the island is not in the way of the colour.
 				Toggle {
-					icon: Config.icons.apps
-					text: "Icons"
-					on: Desktop.enabled
-					onClicked: Desktop.toggle()
+					icon: Config.icons.eyedropper
+					text: "Pick"
+					onClicked: {
+						Island.expanded = false;
+						Quickshell.execDetached({ command: [Quickshell.shellPath("scripts/pick-color.sh")] });
+					}
 				}
 			}
 
 			// ---- sliders ----
-			SliderRow {
-				icon: root.sinkAudio?.muted ? Config.icons.volMute : Config.icons.volHigh
-				value: (root.sinkAudio?.volume ?? 0) / Config.volumeMax
-				readout: root.sinkAudio?.muted ? "mute" : Math.round((root.sinkAudio?.volume ?? 0) * 100) + "%"
-				hasMore: true
-				onIconClicked: if (root.sinkAudio) root.sinkAudio.muted = !root.sinkAudio.muted
-				onMore: root.openMixer()
-				onMoved: v => {
-					if (!root.sinkAudio) return;
-					root.sinkAudio.muted = false;
-					root.sinkAudio.volume = v * Config.volumeMax;
+			GridLayout {
+				Layout.fillWidth: true
+				columns: 2
+				rowSpacing: 8
+				columnSpacing: 8
+
+				IslandSlider {
+					icon: root.sinkAudio?.muted ? Config.icons.volMute : Config.icons.volHigh
+					value: (root.sinkAudio?.volume ?? 0) / Config.volumeMax
+					mark: 1 / Config.volumeMax
+					muted: root.sinkAudio?.muted ?? false
+					Layout.columnSpan: 2
+					readout: root.sinkAudio?.muted ? "mute" : Math.round((root.sinkAudio?.volume ?? 0) * 100) + "%"
+					hasMore: true
+					onIconClicked: if (root.sinkAudio) root.sinkAudio.muted = !root.sinkAudio.muted
+					onMore: root.openMixer()
+					onMoved: v => {
+						if (!root.sinkAudio) return;
+						root.sinkAudio.muted = false;
+						root.sinkAudio.volume = v * Config.volumeMax;
+					}
+				}
+
+				IslandSlider {
+					icon: root.sourceAudio?.muted ? Config.icons.micOff : Config.icons.mic
+					value: root.sourceAudio?.volume ?? 0
+					muted: root.sourceAudio?.muted ?? false
+					readout: Math.round((root.sourceAudio?.volume ?? 0) * 100) + "%"
+					hasMore: true
+					onIconClicked: if (root.sourceAudio) root.sourceAudio.muted = !root.sourceAudio.muted
+					onMore: root.openMixer()
+					onMoved: v => { if (root.sourceAudio) root.sourceAudio.volume = v; }
+				}
+
+				IslandSlider {
+					visible: Brightness.available
+					icon: Config.icons.brightness
+					value: Brightness.percent / 100
+					readout: Brightness.percent + "%"
+					onMoved: v => Brightness.set(v * 100)
+				}
+
+				IslandSlider {
+					visible: MonitorBrightness.available
+					icon: Config.icons.display
+					value: MonitorBrightness.percent / 100
+					readout: MonitorBrightness.percent + "%"
+					onMoved: v => MonitorBrightness.set(v * 100)
+				}
+
+				// Night light warmth. Dragging it is asking for night light, so it
+				// turns it on; the icon switches it off again.
+				IslandSlider {
+					readonly property int span: Config.nightTempMax - Config.nightTempMin
+					icon: Config.icons.nightLight
+					value: (Config.nightTempMax - NightLight.temperature) / span
+					muted: !NightLight.enabled
+					readout: NightLight.enabled ? NightLight.temperature + "K" : "off"
+					onIconClicked: NightLight.toggle()
+					onMoved: v => {
+						NightLight.setTemperature(Config.nightTempMax - v * span);
+						NightLight.setEnabled(true);
+					}
 				}
 			}
-
-			SliderRow {
-				icon: root.sourceAudio?.muted ? Config.icons.micOff : Config.icons.mic
-				value: root.sourceAudio?.volume ?? 0
-				readout: Math.round((root.sourceAudio?.volume ?? 0) * 100) + "%"
-				hasMore: true
-				onIconClicked: if (root.sourceAudio) root.sourceAudio.muted = !root.sourceAudio.muted
-				onMore: root.openMixer()
-				onMoved: v => { if (root.sourceAudio) root.sourceAudio.volume = v; }
-			}
-
-			SliderRow {
-				visible: Brightness.available
-				icon: Config.icons.brightness
-				value: Brightness.percent / 100
-				readout: Brightness.percent + "%"
-				onMoved: v => Brightness.set(v * 100)
-			}
-
-			SliderRow {
-				visible: MonitorBrightness.available
-				icon: Config.icons.display
-				value: MonitorBrightness.percent / 100
-				readout: MonitorBrightness.percent + "%"
-				onMoved: v => MonitorBrightness.set(v * 100)
-			}
-
-			// Night light warmth. Dragging it is asking for night light, so it
-			// turns it on; the icon switches it off again.
-			SliderRow {
-				readonly property int span: Config.nightTempMax - Config.nightTempMin
-				icon: Config.icons.nightLight
-				value: (Config.nightTempMax - NightLight.temperature) / span
-				readout: NightLight.enabled ? NightLight.temperature + "K" : "off"
-				onIconClicked: NightLight.toggle()
-				onMoved: v => {
-					NightLight.setTemperature(Config.nightTempMax - v * span);
-					NightLight.setEnabled(true);
-				}
-			}
-
-			Item { Layout.fillHeight: true }
 		}
 	}
 
 	component TimerPage: Face {
+		id: timerPage
+		readonly property color raised: Config.hover(Config.surfaceGroup)
+
+		implicitHeight: 306
+
 		RowLayout {
 			anchors.fill: parent
-			spacing: 14
+			spacing: 10
 
 			// Countdown.
 			Card {
@@ -2070,35 +2289,64 @@ PanelWindow {
 				ColumnLayout {
 					anchors.fill: parent
 					anchors.margins: 12
-					spacing: 8
+					spacing: 10
 
-					Label {
-						text: Island.pomodoro
-							? (Island.pomodoroBreak ? "Break" : "Focus") + "  ·  " + Island.pomodoroRounds + " done"
-							: "Timer"
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 2
+					RowLayout {
+						Layout.fillWidth: true
+
+						Label {
+							Layout.leftMargin: 2
+							text: "Timer"
+							font.bold: true
+							font.pixelSize: Config.fontSize - 1
+						}
+
+						Item { Layout.fillWidth: true }
+
+						// Rounds of work with breaks between them.
+						Chip {
+							icon: "\uf06d"   // fire
+							text: Island.pomodoro ? Island.pomodoroRounds + " done" : "Focus"
+							active: Island.pomodoro
+							base: timerPage.raised
+							onClicked: Island.pomodoro ? Island.timerReset() : Island.pomodoroStart()
+						}
 					}
 
 					Item {
 						Layout.fillWidth: true
-						Layout.preferredHeight: 116
+						Layout.fillHeight: true
 
 						Ring {
 							anchors.centerIn: parent
-							width: 112
-							height: 112
+							width: 132
+							height: 132
 							value: Island.timerProgress
 							tint: Island.pomodoro && Island.pomodoroBreak ? Config.green : Config.accent
-							thickness: 6
+							thickness: 7
 						}
 
-						Label {
+						Column {
 							anchors.centerIn: parent
-							text: Island.format(Island.timerRemaining)
-							font.pixelSize: Island.timerRemaining >= 3600000 ? 18 : 24
-							font.bold: true
-							font.features: ({ "tnum": 1 })
+							spacing: 1
+
+							Label {
+								anchors.horizontalCenter: parent.horizontalCenter
+								text: Island.format(Island.timerRemaining)
+								font.pixelSize: Island.timerRemaining >= 3600000 ? 20 : 28
+								font.bold: true
+								font.features: ({ "tnum": 1 })
+							}
+
+							Label {
+								anchors.horizontalCenter: parent.horizontalCenter
+								text: Island.timerRunning
+										? (Island.pomodoro ? (Island.pomodoroBreak ? "break" : "focus")
+											: "ends " + Qt.formatTime(new Date(Island.timerEnd), Config.clockFormat))
+									: Island.timerActive ? "paused" : "pick a time"
+								color: Config.fgDim
+								font.pixelSize: Config.fontSize - 3
+							}
 						}
 
 						// Scrolling the dial adds or removes a minute.
@@ -2112,8 +2360,11 @@ PanelWindow {
 						}
 					}
 
+					// Lengths to start from; once one is going, its controls.
 					RowLayout {
 						Layout.alignment: Qt.AlignHCenter
+						Layout.preferredHeight: 42
+						visible: !Island.timerActive
 						spacing: 6
 
 						Repeater {
@@ -2121,6 +2372,7 @@ PanelWindow {
 							delegate: Chip {
 								required property int modelData
 								text: modelData + "m"
+								base: timerPage.raised
 								onClicked: {
 									Island.pomodoro = false;
 									Island.timerStart(modelData * 60000);
@@ -2131,11 +2383,14 @@ PanelWindow {
 
 					RowLayout {
 						Layout.alignment: Qt.AlignHCenter
-						spacing: 10
+						Layout.preferredHeight: 42
+						visible: Island.timerActive
+						spacing: 12
 
 						Round {
 							icon: Config.icons.plus
 							size: 34
+							base: timerPage.raised
 							onClicked: Island.timerAdd(60000)
 						}
 
@@ -2143,22 +2398,14 @@ PanelWindow {
 							icon: Island.timerRunning ? Config.icons.pause : Config.icons.play
 							size: 42
 							filled: true
-							enabled: Island.timerActive
 							onClicked: Island.timerToggle()
 						}
 
 						Round {
-							icon: Config.icons.refresh
+							icon: Config.icons.stop
 							size: 34
-							enabled: Island.timerActive || Island.pomodoro
+							base: timerPage.raised
 							onClicked: Island.timerReset()
-						}
-
-						Round {
-							icon: "\uf06d"   // fire: focus rounds
-							size: 34
-							active: Island.pomodoro
-							onClicked: Island.pomodoro ? Island.timerReset() : Island.pomodoroStart()
 						}
 					}
 				}
@@ -2166,35 +2413,72 @@ PanelWindow {
 
 			// Stopwatch.
 			Card {
-				Layout.preferredWidth: 190
+				Layout.preferredWidth: 204
 				Layout.fillHeight: true
 
 				ColumnLayout {
 					anchors.fill: parent
 					anchors.margins: 12
-					spacing: 8
+					spacing: 10
 
 					Label {
+						Layout.leftMargin: 2
+						Layout.preferredHeight: 28
 						text: "Stopwatch"
-						color: Config.fgDim
-						font.pixelSize: Config.fontSize - 2
+						font.bold: true
+						font.pixelSize: Config.fontSize - 1
 					}
 
+					// Centred until there are laps, which then take the room.
 					Label {
-						Layout.alignment: Qt.AlignHCenter
+						Layout.fillWidth: true
+						Layout.fillHeight: Island.laps.length === 0
+						horizontalAlignment: Text.AlignHCenter
 						text: Island.formatPrecise(Island.swElapsed)
-						font.pixelSize: 26
+						font.pixelSize: Island.swElapsed >= 3600000 ? 24 : 30
 						font.bold: true
 						font.features: ({ "tnum": 1 })
 					}
 
+					ListView {
+						Layout.fillWidth: true
+						Layout.fillHeight: true
+						visible: Island.laps.length > 0
+						clip: true
+						model: Island.laps
+						spacing: 4
+						boundsBehavior: Flickable.StopAtBounds
+
+						delegate: RowLayout {
+							required property int index
+							required property int modelData
+							width: ListView.view.width
+
+							Label {
+								text: "Lap " + (Island.laps.length - index)
+								color: Config.fgDim
+								font.pixelSize: Config.fontSize - 2
+							}
+
+							Item { Layout.fillWidth: true }
+
+							Label {
+								text: Island.formatPrecise(modelData)
+								font.pixelSize: Config.fontSize - 2
+								font.features: ({ "tnum": 1 })
+							}
+						}
+					}
+
 					RowLayout {
 						Layout.alignment: Qt.AlignHCenter
-						spacing: 10
+						Layout.preferredHeight: 42
+						spacing: 12
 
 						Round {
-							icon: Config.icons.pin
+							icon: "\uf024"   // flag: a lap
 							size: 34
+							base: timerPage.raised
 							enabled: Island.swRunning
 							onClicked: Island.swLap()
 						}
@@ -2209,36 +2493,9 @@ PanelWindow {
 						Round {
 							icon: Config.icons.refresh
 							size: 34
+							base: timerPage.raised
 							enabled: Island.swActive
 							onClicked: Island.swReset()
-						}
-					}
-
-					ListView {
-						Layout.fillWidth: true
-						Layout.fillHeight: true
-						clip: true
-						model: Island.laps
-						spacing: 2
-
-						delegate: RowLayout {
-							required property int index
-							required property int modelData
-							width: ListView.view.width
-
-							Label {
-								text: "Lap " + (Island.laps.length - index)
-								color: Config.fgDim
-								font.pixelSize: Config.fontSize - 3
-							}
-
-							Item { Layout.fillWidth: true }
-
-							Label {
-								text: Island.formatPrecise(modelData)
-								font.pixelSize: Config.fontSize - 3
-								font.features: ({ "tnum": 1 })
-							}
 						}
 					}
 				}
@@ -2252,12 +2509,14 @@ PanelWindow {
 		readonly property real downNow: SysStats.down.length ? SysStats.down[SysStats.down.length - 1] : 0
 		readonly property real upNow: SysStats.up.length ? SysStats.up[SysStats.up.length - 1] : 0
 
+		implicitHeight: scroller.contentHeight
+
 		Scroller {
+			id: scroller
 			spacing: 10
 
 			GridLayout {
 				Layout.fillWidth: true
-				Layout.fillHeight: true
 				columns: 2
 				rowSpacing: 10
 				columnSpacing: 10
@@ -2326,7 +2585,7 @@ PanelWindow {
 
 				Stat {
 					visible: SysStats.watts >= 0
-					icon: Config.icons.charging
+					icon: Config.icons.plug
 					text: SysStats.watts.toFixed(1) + " W"
 					tint: Config.yellow
 				}
@@ -2375,7 +2634,9 @@ PanelWindow {
 		contentHeight: scCol.implicitHeight
 		clip: true
 		boundsBehavior: Flickable.StopAtBounds
-		interactive: contentHeight > height
+		// Against the room there is, not the height right now: that is still
+		// growing while the island opens.
+		interactive: contentHeight > root.pageRoom
 
 		ColumnLayout {
 			id: scCol
@@ -2398,11 +2659,20 @@ PanelWindow {
 	component Face: Item {
 		property bool on: false
 		property int fadeDelay: 0
+		// Set on the dashboard's pages: their place in the tabs. A page then
+		// waits on the side its tab is on and slides in from there.
+		property int index: -1
+		readonly property real aside: on || index < 0 ? 0
+			: index < Island.pages.indexOf(Island.page) ? -40 : 40
 
 		anchors.fill: parent
 		visible: opacity > 0.01
 		opacity: on ? 1 : 0
-		scale: on ? 1 : 0.92
+		scale: on || index >= 0 ? 1 : 0.92
+		transform: Translate {
+			x: aside
+			Behavior on x { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
+		}
 
 		Behavior on opacity {
 			SequentialAnimation {
@@ -2412,13 +2682,6 @@ PanelWindow {
 		}
 
 		Behavior on scale { NumberAnimation { duration: Config.growIn; easing.type: Easing.OutCubic } }
-	}
-
-	component Dot: Rectangle {
-		Layout.preferredWidth: 3
-		Layout.preferredHeight: 3
-		radius: 1.5
-		color: Config.fgDim
 	}
 
 	// Album art, or a note on a tinted disc. Spins slowly like a record when
@@ -2686,7 +2949,7 @@ PanelWindow {
 		property real value: 0
 		property bool over: false
 
-		implicitHeight: 6
+		implicitHeight: 8
 
 		Rectangle {
 			anchors.fill: parent
@@ -2755,79 +3018,6 @@ PanelWindow {
 		}
 	}
 
-	component SliderRow: RowLayout {
-		id: sr
-		property string icon
-		property real value
-		property string readout
-		signal moved(real v)
-		signal iconClicked()
-		signal more()
-		property bool hasMore: false
-
-		Layout.fillWidth: true
-		spacing: 12
-
-		MouseArea {
-			Layout.preferredWidth: 30
-			Layout.preferredHeight: 30
-			cursorShape: Qt.PointingHandCursor
-			acceptedButtons: Qt.LeftButton | Qt.RightButton
-			onClicked: mouse => mouse.button === Qt.RightButton ? sr.more() : sr.iconClicked()
-
-			Rectangle {
-				anchors.fill: parent
-				radius: 15
-				color: Qt.alpha(Config.accent, 0.16)
-			}
-
-			Label {
-				anchors.centerIn: parent
-				text: sr.icon
-				color: Config.accent
-				font.pixelSize: Config.fontSize - 1
-			}
-		}
-
-		Slider {
-			Layout.fillWidth: true
-			value: sr.value
-			onMoved: v => sr.moved(v)
-		}
-
-		Label {
-			Layout.preferredWidth: 42
-			horizontalAlignment: Text.AlignRight
-			text: sr.readout
-			color: Config.fgDim
-			font.pixelSize: Config.fontSize - 2
-			font.features: ({ "tnum": 1 })
-		}
-
-		// Its menu, for a slider that has one (the mixer, for sound).
-		MouseArea {
-			Layout.preferredWidth: 26
-			Layout.preferredHeight: 26
-			visible: sr.hasMore
-			hoverEnabled: true
-			cursorShape: Qt.PointingHandCursor
-			onClicked: sr.more()
-
-			Rectangle {
-				anchors.fill: parent
-				radius: width / 2
-				color: parent.containsMouse ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
-			}
-
-			Label {
-				anchors.centerIn: parent
-				text: Config.icons.chevronRight
-				color: Config.fgDim
-				font.pixelSize: Config.fontSize - 5
-			}
-		}
-	}
-
 	// Circular progress.
 	component Ring: Canvas {
 		id: ring
@@ -2870,16 +3060,16 @@ PanelWindow {
 		property color tint: Config.accent
 
 		Layout.fillWidth: true
-		Layout.fillHeight: true
-		Layout.preferredHeight: 128
+		Layout.preferredWidth: 1
+		Layout.preferredHeight: 124
 
 		Canvas {
 			id: spark
 			anchors.fill: parent
-			anchors.topMargin: 34
-			anchors.bottomMargin: 6
-			anchors.leftMargin: 4
-			anchors.rightMargin: 4
+			anchors.topMargin: 46
+			anchors.bottomMargin: 10
+			anchors.leftMargin: 12
+			anchors.rightMargin: 12
 
 			Connections {
 				target: g
@@ -2890,6 +3080,18 @@ PanelWindow {
 			onPaint: {
 				const ctx = getContext("2d");
 				ctx.reset();
+
+				// Faint lines at the bottom, half way and the top.
+				ctx.strokeStyle = Qt.alpha(Config.fg, 0.07);
+				ctx.lineWidth = 1;
+				for (const part of [0, 0.5, 1]) {
+					const ly = Math.round((height - 1) * part) + 0.5;
+					ctx.beginPath();
+					ctx.moveTo(0, ly);
+					ctx.lineTo(width, ly);
+					ctx.stroke();
+				}
+
 				const s = g.series;
 				if (!s || s.length < 2) return;
 				const top = g.max > 0 ? g.max : Math.max(1024, ...s);
@@ -2902,7 +3104,10 @@ PanelWindow {
 				for (let i = 0; i < s.length; i++) ctx.lineTo(x0 + i * step, y(s[i]));
 				ctx.lineTo(width, height);
 				ctx.closePath();
-				ctx.fillStyle = Qt.alpha(g.tint, 0.18);
+				const wash = ctx.createLinearGradient(0, 0, 0, height);
+				wash.addColorStop(0, Qt.alpha(g.tint, 0.38));
+				wash.addColorStop(1, Qt.alpha(g.tint, 0.04));
+				ctx.fillStyle = wash;
 				ctx.fill();
 
 				ctx.beginPath();
@@ -2920,13 +3125,13 @@ PanelWindow {
 			anchors.top: parent.top
 			anchors.left: parent.left
 			anchors.right: parent.right
-			anchors.margins: 10
-			spacing: 6
+			anchors.margins: 12
+			spacing: 7
 
-			Label { text: g.icon; color: g.tint; font.pixelSize: Config.fontSize - 2 }
-			Label { text: g.name; color: Config.fgDim; font.pixelSize: Config.fontSize - 2 }
+			Label { text: g.icon; color: g.tint; font.pixelSize: Config.fontSize - 1 }
+			Label { text: g.name; color: Config.fgDim; font.pixelSize: Config.fontSize - 1 }
 			Item { Layout.fillWidth: true }
-			Label { text: g.readout; font.bold: true; font.pixelSize: Config.fontSize - 1; font.features: ({ "tnum": 1 }) }
+			Label { text: g.readout; font.bold: true; font.pixelSize: Config.fontSize + 3; font.features: ({ "tnum": 1 }) }
 		}
 	}
 
@@ -3017,6 +3222,9 @@ PanelWindow {
 		property string icon
 		property string text
 		property bool active: false
+		// What it is drawn on decides its own colour: lighter on a card, where
+		// the card's own would leave it invisible.
+		property color base: Config.surfaceGroup
 
 		implicitHeight: 28
 		implicitWidth: chipRow.implicitWidth + 20
@@ -3029,7 +3237,7 @@ PanelWindow {
 			anchors.fill: parent
 			radius: height / 2
 			color: chip.active ? Config.accent
-				: chip.containsMouse ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
+				: chip.containsMouse ? Config.hover(chip.base) : chip.base
 			Behavior on color { ColorAnimation { duration: Config.animFast } }
 		}
 
@@ -3062,6 +3270,8 @@ PanelWindow {
 		property int size: 36
 		property bool filled: false
 		property bool active: false
+		// As for Chip: lighter when it sits on a card.
+		property color base: Config.surfaceGroup
 
 		implicitWidth: size
 		implicitHeight: size
@@ -3075,7 +3285,7 @@ PanelWindow {
 			scale: rb.pressed ? 0.9 : 1
 			color: rb.filled ? Config.accent
 				: rb.active ? Qt.alpha(Config.accent, 0.25)
-				: rb.containsMouse ? Config.hover(Config.surfaceGroup) : Config.surfaceGroup
+				: rb.containsMouse ? Config.hover(rb.base) : rb.base
 			Behavior on scale { NumberAnimation { duration: Config.animFast } }
 			Behavior on color { ColorAnimation { duration: Config.animFast } }
 		}
@@ -3152,7 +3362,7 @@ PanelWindow {
 		}
 	}
 
-	// Square quick-setting tile.
+	// Small quick-setting tile; the wide ones are IslandTile.qml.
 	component Toggle: MouseArea {
 		id: tg
 		property string icon
@@ -3172,13 +3382,15 @@ PanelWindow {
 		}
 
 		Layout.fillWidth: true
-		Layout.preferredHeight: 62
+		Layout.preferredWidth: 1
+		Layout.preferredHeight: 58
 		hoverEnabled: true
 		cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 		opacity: enabled ? 1 : 0.4
 
-		readonly property color fill: tg.danger ? Config.red : tg.on ? Config.accent : Config.surfaceGroup
-		readonly property color ink: tg.on || tg.danger ? Config.bg : Config.fg
+		readonly property color fill: tg.danger ? Config.red
+			: tg.on ? Qt.tint(Config.surfaceGroup, Qt.alpha(Config.accent, 0.22)) : Config.surfaceGroup
+		readonly property color ink: tg.danger ? Config.bg : tg.on ? Config.accent : Config.fg
 
 		Rectangle {
 			anchors.fill: parent
@@ -3205,9 +3417,8 @@ PanelWindow {
 				width: parent.width
 				horizontalAlignment: Text.AlignHCenter
 				text: tg.text
-				color: tg.ink
-				opacity: 0.85
-				font.pixelSize: Config.fontSize - 4
+				color: tg.danger ? Config.bg : tg.on ? Config.fg : Config.fgDim
+				font.pixelSize: Config.fontSize - 3
 				elide: Text.ElideRight
 			}
 		}
