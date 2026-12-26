@@ -5,17 +5,33 @@ import Quickshell
 import Quickshell.Io
 
 // Rolling CPU, memory, network history and power draw for the desktop graphs.
-// One sample a second, the last `length` kept.
+// One sample a second, the last `length` kept. Started with the shell (see
+// shell.qml), so the graphs already have a past when they are first opened.
 Singleton {
 	id: root
 
 	readonly property int length: 60
 
-	property var cpu: []      // percent
-	property var mem: []      // percent
-	property var down: []     // bytes/s
-	property var up: []       // bytes/s
+	property alias cpu: kept.cpu      // percent
+	property alias mem: kept.mem      // percent
+	property alias down: kept.down    // bytes/s
+	property alias up: kept.up        // bytes/s
 	property real watts: -1   // CPU package draw (RAPL); -1 = unreadable
+
+	// Carried over when the shell reloads, so the graphs do not start over.
+	// list<real>, not var: a JS array belongs to the engine being thrown away.
+	PersistentProperties {
+		id: kept
+
+		reloadableId: "sysStats"
+		property list<real> cpu: []
+		property list<real> mem: []
+		property list<real> down: []
+		property list<real> up: []
+	}
+
+	// Only here so something builds the singleton at startup.
+	function start(): void {}
 
 	property real lastIdle: 0
 	property real lastTotal: 0
@@ -43,17 +59,30 @@ Singleton {
 		running: true
 		repeat: true
 		triggeredOnStart: true
-		onTriggered: sampler.running = true
+		onTriggered: root.sample()
 	}
 
-	Process {
-		id: sampler
+	// Read directly rather than through a shell: this runs every second for as
+	// long as the shell does, and starting processes would be most of its cost.
+	FileView { id: statFile; path: "/proc/stat"; blockAllReads: true; printErrors: false }
+	FileView { id: memFile; path: "/proc/meminfo"; blockAllReads: true; printErrors: false }
+	FileView { id: netFile; path: "/proc/net/dev"; blockAllReads: true; printErrors: false }
+	FileView { id: energyFile; path: "/sys/class/powercap/intel-rapl:0/energy_uj"; blockAllReads: true; printErrors: false }
 
-		command: ["sh", "-c", "head -n1 /proc/stat; head -n3 /proc/meminfo; tail -n +3 /proc/net/dev; echo E $(cat /sys/class/powercap/intel-rapl:0/energy_uj 2>/dev/null)"]
+	// Null for a moment while the shell is being torn down for a reload.
+	function read(file: FileView): string {
+		if (!file) return "";
+		file.reload();
+		return file.text();
+	}
 
-		stdout: StdioCollector {
-			onStreamFinished: root.parse(this.text)
-		}
+	function sample(): void {
+		const top = (file, n) => root.read(file).split("\n").slice(0, n);
+		root.parse([
+			...top(statFile, 1), ...top(memFile, 3),
+			...root.read(netFile).trim().split("\n").slice(2),
+			"E " + root.read(energyFile).trim()
+		].join("\n"));
 	}
 
 	function parse(out: string) {
@@ -100,3 +129,4 @@ Singleton {
 		root.lastEnergy = isNaN(e) ? -1 : e;
 	}
 }
+

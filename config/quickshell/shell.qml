@@ -24,6 +24,10 @@ ShellRoot {
 		Services.BatteryAlert.check();
 		Services.Units.refresh();
 		Services.Reminders.start();
+		Services.FastKeys.start();
+
+		// The system page's graphs, so they have a past when it is opened.
+		Services.SysStats.start();
 
 		// Weather is built on first use like every other singleton, and the
 		// bar pill is its only user. Naming it here means it starts fetching

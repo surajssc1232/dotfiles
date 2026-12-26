@@ -12,16 +12,23 @@ Item {
 
 	property bool open: false
 
-	// How far along, in time; `t` is the same eased, 0 closed and 1 open, for
-	// whatever moves along (a backdrop).
-	property real p: 0
-	readonly property real t: 1 - Math.pow(1 - m.p, 3)
+	// 0 closed, 1 open, already eased; for whatever moves along (a backdrop).
+	// Both ways are fastest at the start, so a key press is answered at once:
+	// closing is not the opening played backwards, which would begin with its
+	// slow end and look like a delay.
+	property real t: 0
+
+	// Where opening starts from, so the very first frame shows the popup.
+	readonly property real head: 0.65
 
 	// True while anything of it is still on screen, closing included.
-	readonly property bool showing: m.open || m.p > 0
+	readonly property bool showing: m.open || m.t > 0
 
 	function sync(): void {
-		if (m.p === (m.open ? 1 : 0)) return;
+		if (m.t === (m.open ? 1 : 0)) return;
+		// Opens already well on its way: the very first frame on screen has to
+		// show the popup, not an empty window that has yet to start.
+		if (m.open) m.t = Math.max(m.t, m.head);
 		clock.reset();
 		clock.start();
 	}
@@ -29,7 +36,7 @@ Item {
 	onOpenChanged: m.sync()
 	Component.onCompleted: m.sync()
 
-	opacity: Math.min(1, m.t * 1.6)
+	opacity: m.t
 	transform: Scale {
 		origin.x: m.width / 2
 		origin.y: 0
@@ -44,11 +51,17 @@ Item {
 	FrameAnimation {
 		id: clock
 		onTriggered: {
-			if (m.open && m.p === 0 && clock.currentFrame < 2) return;
-			const step = Math.min(clock.frameTime, 0.017) * 1000;
-			m.p = m.open ? Math.min(1, m.p + step / Config.popupIn)
-				: Math.max(0, m.p - step / Config.popupOut);
-			if (m.p === (m.open ? 1 : 0)) clock.stop();
+			if (m.open && m.t === m.head && clock.currentFrame < 2) return;
+			// The first tick reports no time passed; count it as a frame.
+			const step = Math.max(0.008, Math.min(clock.frameTime, 0.017)) * 1000;
+			if (m.open) {
+				const left = Math.cbrt(1 - m.t) - step / Config.popupIn;
+				m.t = left > 0 ? 1 - left * left * left : 1;
+			} else {
+				const left = Math.cbrt(m.t) - step / Config.popupOut;
+				m.t = left > 0 ? left * left * left : 0;
+			}
+			if (m.t === (m.open ? 1 : 0)) clock.stop();
 		}
 	}
 }

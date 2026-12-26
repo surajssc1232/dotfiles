@@ -150,7 +150,7 @@ Singleton {
 	// share of full size.
 	readonly property int popupIn: 180
 	readonly property int popupOut: 100
-	readonly property real popupFrom: 0.9
+	readonly property real popupFrom: 0.8
 
 	// Corners of a popup's outer surface, matching the open island.
 	readonly property int panelRadius: 24
