@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -20,7 +19,7 @@ PanelWindow {
 
 	readonly property bool open: Notes.shown && root.here
 
-	visible: root.open || card.opacity > 0
+	visible: root.open || card.showing
 
 	anchors {
 		top: true
@@ -40,28 +39,12 @@ PanelWindow {
 	WlrLayershell.namespace: "quickshell-notes"
 	WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-	Panel {
+	MorphCard {
 		id: card
 
 		anchors.fill: parent
-		opacity: root.open ? 1 : 0
-		layer.enabled: !grow.settled
-		layer.effect: MultiEffect {
-			maskEnabled: true
-			maskSource: grow
-			maskThresholdMin: 0.5
-			maskSpreadAtMin: 1
-		}
 
-		// The island's morph: the card is cut to a pill that grows into it.
-		MorphMask {
-			id: grow
-			open: root.open
-			anchorX: 1
-			anchorY: 0
-		}
-
-		Behavior on opacity { NumberAnimation { duration: root.open ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic } }
+		open: root.open
 
 		ColumnLayout {
 			anchors.fill: parent

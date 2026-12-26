@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -53,7 +52,8 @@ PanelWindow {
 
 	readonly property int listHeight: root.bodyHeight
 
-	visible: Clipboard.shown
+	// Kept up until the card has faded out again.
+	visible: Clipboard.shown || card.showing
 
 	anchors {
 		top: true
@@ -65,16 +65,17 @@ PanelWindow {
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
 	focusable: true
+	// Clicks and keys are let go of the moment it is closed.
+	mask: Clipboard.shown ? null : nothing
+	Region { id: nothing }
 	// Stays open behind the launcher, which takes the keyboard while it is up.
 	readonly property bool covered: Launcher.open
 	WlrLayershell.layer: covered ? WlrLayer.Top : WlrLayer.Overlay
-	WlrLayershell.keyboardFocus: covered ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+	WlrLayershell.keyboardFocus: covered || !Clipboard.shown ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
 	WlrLayershell.namespace: "quickshell-clipboard"
 
 	onVisibleChanged: if (root.visible) {
 		field.forceActiveFocus();
-		intro.restart();
-		grow.play();
 	}
 
 	MouseArea {
@@ -83,7 +84,7 @@ PanelWindow {
 		onPressed: Clipboard.hide()
 	}
 
-	Panel {
+	MorphCard {
 		id: card
 
 		anchors.horizontalCenter: parent.horizontalCenter
@@ -94,30 +95,7 @@ PanelWindow {
 		height: root.headerHeight + root.searchHeight + root.bodyHeight
 			+ root.footerHeight + Config.padding
 
-		// Pops in on open, the same way the bar's menus do.
-		transformOrigin: Item.Top
-
-		// The island's grow, played each time it is shown.
-		layer.enabled: !grow.settled
-		layer.effect: MultiEffect {
-			maskEnabled: true
-			maskSource: grow
-			maskThresholdMin: 0.5
-			maskSpreadAtMin: 1
-		}
-
-		// The island's morph: the card is cut to a pill that grows into it.
-		MorphMask {
-			id: grow
-			anchorY: 0
-		}
-
-		ParallelAnimation {
-			id: intro
-
-			// Solid from the start, like the island: only its shape grows.
-			PropertyAction { target: card; property: "opacity"; value: 1 }
-		}
+		open: Clipboard.shown
 
 		MouseArea {
 			anchors.fill: parent

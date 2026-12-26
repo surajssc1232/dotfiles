@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import qs
@@ -22,7 +21,9 @@ PanelWindow {
 	readonly property bool isApp: root.item?.kind === "app"
 	readonly property bool isFile: (root.item?.path ?? "") !== ""
 
-	visible: Desktop.menuOpen && Desktop.menuScreen === (modelData?.name ?? "")
+	readonly property bool open: Desktop.menuOpen && Desktop.menuScreen === (modelData?.name ?? "")
+	// Kept up until the card has faded out again.
+	visible: root.open || card.showing
 
 	anchors {
 		top: true
@@ -34,8 +35,10 @@ PanelWindow {
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
 	focusable: true
+	mask: root.open ? null : nothing
+	Region { id: nothing }
 	WlrLayershell.layer: WlrLayer.Overlay
-	WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+	WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 	WlrLayershell.namespace: "quickshell-desktop-menu"
 
 	onVisibleChanged: if (visible) keys.forceActiveFocus()
@@ -106,10 +109,18 @@ PanelWindow {
 		onPressed: Desktop.closeMenu()
 	}
 
-	Panel {
+	MorphCard {
 		id: card
 
-		readonly property var items: root.visible ? root.entries() : []
+		// Taken once per opening: an action changes what it was opened on,
+		// and the menu should fade out as it was.
+		property var items: []
+		function fill(): void { if (root.open) card.items = root.entries(); }
+		Component.onCompleted: card.fill()
+		Connections {
+			target: root
+			function onOpenChanged() { card.fill(); }
+		}
 		readonly property int headerHeight: root.item ? 30 : 0
 
 		width: 240
@@ -118,24 +129,7 @@ PanelWindow {
 		x: Math.max(8, Math.min(root.width - width - 8, Desktop.menuAt.x))
 		y: Math.max(8, Math.min(root.height - height - 8, Desktop.menuAt.y))
 
-		layer.enabled: !grow.settled
-		layer.effect: MultiEffect {
-			maskEnabled: true
-			maskSource: grow
-			maskThresholdMin: 0.5
-			maskSpreadAtMin: 1
-		}
-
-		// The island's morph: the card is cut to a pill that grows into it.
-		MorphMask {
-			id: grow
-			anchorX: 0
-			anchorY: 0
-		}
-		Connections {
-			target: root
-			function onVisibleChanged() { if (root.visible) grow.play(); }
-		}
+		open: root.open
 
 		FocusScope {
 			id: keys

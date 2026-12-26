@@ -136,15 +136,21 @@ Singleton {
 	readonly property int animFast: 140       // ms, hover and press feedback
 	readonly property int animMed: 240        // ms, panels resizing and panes opening
 
-	// The dynamic island's grow, shared by the island and every popup
-	// (widgets/Grow.qml) so they all move alike.
-	readonly property int growIn: 340
-	readonly property int growOut: 200
+	// The dynamic island's grow, for the island and the toast stack
+	// (widgets/Grow.qml). Kept short: it must never feel like waiting.
+	readonly property int growIn: 160
+	readonly property int growOut: 100
 	readonly property real growOvershoot: 1.1
 	readonly property real growFromX: 0.55
 	readonly property real growFromY: 0.2
-	readonly property int growFadeIn: 200
-	readonly property int growFadeOut: 140
+	readonly property int growFadeIn: 80
+	readonly property int growFadeOut: 50
+
+	// Popups showing and hiding (widgets/Morph.qml): a quick pop, from this
+	// share of full size.
+	readonly property int popupIn: 180
+	readonly property int popupOut: 100
+	readonly property real popupFrom: 0.9
 
 	// Corners of a popup's outer surface, matching the open island.
 	readonly property int panelRadius: 24

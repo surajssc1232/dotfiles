@@ -1640,6 +1640,7 @@ Singleton {
 		// Brightness is only polled while the control centre is up; the
 		// backlight keys may have moved it since.
 		Brightness.refresh();
+		forget.stop();
 		root.query = prefix ?? "";
 		root.index = 0;
 		root.open = true;
@@ -1655,10 +1656,19 @@ Singleton {
 		root.btWaiting = "";
 		root.confirmKey = "";
 		Bt.stopDiscovery();
-		// Cleared on the way out rather than on the way in: clearing at open
-		// time leaves one frame showing the last search before the new one.
-		root.query = "";
-		root.index = 0;
+		forget.restart();
+	}
+
+	// Cleared on the way out rather than on the way in: clearing at open
+	// time leaves one frame showing the last search before the new one. But
+	// only once the card has faded out, or the list changes under it.
+	Timer {
+		id: forget
+		interval: Config.popupOut + 40
+		onTriggered: {
+			root.query = "";
+			root.index = 0;
+		}
 	}
 
 	// Icon theme lookups are synchronous and walk the theme directories, so

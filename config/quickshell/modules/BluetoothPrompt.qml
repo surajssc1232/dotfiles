@@ -15,10 +15,18 @@ PanelWindow {
 	required property var modelData
 	screen: modelData
 
-	readonly property var request: Bt.request
+	readonly property bool open: Bt.request !== null
+	// Held on to while the card fades out, so its text does not vanish first.
+	property var request: null
+	function hold(): void { if (root.open) root.request = Bt.request; }
+	Component.onCompleted: root.hold()
+	Connections {
+		target: Bt
+		function onRequestChanged() { if (Bt.request !== null) root.request = Bt.request; }
+	}
 	readonly property string kind: request?.kind ?? ""
 
-	visible: request !== null
+	visible: root.open || card.showing
 
 	anchors {
 		top: true
@@ -31,11 +39,11 @@ PanelWindow {
 	color: "transparent"
 	focusable: true
 	WlrLayershell.layer: WlrLayer.Overlay
-	WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+	WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 	WlrLayershell.namespace: "quickshell-bluetooth-prompt"
 
 	// Only the card is clickable; the rest of the screen stays usable.
-	mask: Region { item: card }
+	mask: Region { item: root.open ? card : null }
 
 	readonly property string title: {
 		switch (root.kind) {
@@ -59,8 +67,10 @@ PanelWindow {
 		return "";
 	}
 
-	Panel {
+	MorphCard {
 		id: card
+
+		open: root.open
 
 		anchors.horizontalCenter: parent.horizontalCenter
 		anchors.top: parent.top

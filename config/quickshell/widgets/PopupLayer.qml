@@ -24,7 +24,7 @@ PanelWindow {
 	// contain a text field turn this on for as long as the field is up.
 	property bool keyboardFocus: false
 
-	default property alias content: morph.content
+	default property alias content: morph.data
 
 	// The window the anchor sits in. One that is not a full-width top bar
 	// says where it is on screen (originX/originY) and whether menus should
@@ -50,6 +50,9 @@ PanelWindow {
 	// reserved strip shrink this layer and drop the menu ~40px too low.
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
+	// Clicks go through as soon as it is closed, not once it has faded out.
+	mask: root.open ? null : nothing
+	Region { id: nothing }
 	// Open popups stay up behind the launcher and clipboard, which take the
 	// keyboard while they are showing.
 	readonly property bool covered: Launcher.open || Clipboard.shown
@@ -108,18 +111,10 @@ PanelWindow {
 
 		enabled: root.open
 
-		// The island's morph, out of the edge it opens from.
 		Morph {
 			id: morph
 			anchors.fill: parent
 			open: root.open
-			anchorY: root.upward ? 1 : 0
-		}
-
-		// Panes opening inside the menu change its height; follow that
-		// instead of snapping, so the panel grows with what it now holds.
-		Behavior on height {
-			NumberAnimation { duration: Config.animMed; easing.type: Easing.OutQuint }
 		}
 	}
 

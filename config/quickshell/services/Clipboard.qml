@@ -150,6 +150,7 @@ Singleton {
 	readonly property var selected: root.rows[root.index] ?? null
 
 	function show() {
+		forget.stop();
 		root.query = "";
 		root.index = 0;
 		root.shown = true;
@@ -157,8 +158,17 @@ Singleton {
 
 	function hide() {
 		root.shown = false;
-		root.query = "";
-		root.index = 0;
+		forget.restart();
+	}
+
+	// Once the card has faded out, so the list does not change under it.
+	Timer {
+		id: forget
+		interval: Config.popupOut + 40
+		onTriggered: {
+			root.query = "";
+			root.index = 0;
+		}
 	}
 
 	function toggle() {

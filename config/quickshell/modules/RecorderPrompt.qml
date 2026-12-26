@@ -17,9 +17,17 @@ PanelWindow {
 	screen: modelData
 
 	// Shared, so answering on one screen clears the prompt on all of them.
-	readonly property string path: Recorder.promptPath
+	readonly property bool open: Recorder.promptPath !== ""
+	// Held on to while the card fades out, so its text does not vanish first.
+	property string path: ""
+	function hold(): void { if (root.open) root.path = Recorder.promptPath; }
+	Component.onCompleted: root.hold()
+	Connections {
+		target: Recorder
+		function onPromptPathChanged() { if (Recorder.promptPath !== "") root.path = Recorder.promptPath; }
+	}
 
-	visible: path !== ""
+	visible: root.open || card.showing
 
 	anchors {
 		top: true
@@ -32,18 +40,20 @@ PanelWindow {
 	color: "transparent"
 	focusable: true
 	WlrLayershell.layer: WlrLayer.Overlay
-	WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+	WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
 	// Only the panel is clickable; the rest of the screen stays usable so this
 	// cannot trap you if it is ignored.
-	mask: Region { item: card }
+	mask: Region { item: root.open ? card : null }
 
 	function close() {
 		Recorder.promptPath = "";
 	}
 
-	Panel {
+	MorphCard {
 		id: card
+
+		open: root.open
 
 		anchors.horizontalCenter: parent.horizontalCenter
 		anchors.top: parent.top

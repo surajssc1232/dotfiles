@@ -177,16 +177,8 @@ PanelWindow {
 		}
 	}
 
-	// Kept up until the card has folded away again.
+	// Kept up until the card has faded out again.
 	visible: Launcher.open || morph.showing
-
-	// Opens a tick after the surface maps, so the morph has a closed state to
-	// grow from; closes as soon as the launcher is asked to.
-	property bool morphOpen: false
-	Connections {
-		target: Launcher
-		function onOpenChanged() { if (!Launcher.open) root.morphOpen = false; }
-	}
 
 	anchors {
 		top: true
@@ -198,7 +190,7 @@ PanelWindow {
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
 	// Hands the keyboard and pointer back the moment it is closed, so the
-	// next keypress or click is not lost while the card folds away.
+	// next keypress or click is not lost while the card fades out.
 	focusable: Launcher.open
 	mask: Launcher.open ? null : emptyRegion
 	Region { id: emptyRegion }
@@ -208,13 +200,22 @@ PanelWindow {
 	// rule, the way one would have matched fuzzel's.
 	WlrLayershell.namespace: "quickshell-launcher"
 
+	// Reopened before it had finished fading out: still mapped, so
+	// onVisibleChanged has nothing to say.
+	Connections {
+		target: Launcher
+		function onOpenChanged() {
+			if (Launcher.open) field.forceActiveFocus();
+			else root.ctxRow = null;
+		}
+	}
+
 	onVisibleChanged: {
 		root.mouseDriven = false;
 		root.mouseAnchor = Qt.point(-1, -1);
 		if (!root.visible) return;
 		field.text = Launcher.query;
 		field.forceActiveFocus();
-		Qt.callLater(() => root.morphOpen = Launcher.open);
 	}
 
 	// Dimmed backdrop; clicking anywhere outside the card closes.
@@ -230,8 +231,7 @@ PanelWindow {
 
 			anchors.fill: parent
 			color: "#000000"
-			opacity: root.morphOpen ? 0.35 : 0
-			Behavior on opacity { NumberAnimation { duration: root.morphOpen ? Config.growFadeIn : Config.growIn; easing.type: Easing.OutCubic } }
+			opacity: 0.35 * morph.t
 		}
 	}
 
@@ -251,24 +251,13 @@ PanelWindow {
 			+ root.listHeight + 4 + root.infoHeight + root.footerHeight
 
 
-		// The card grows and shrinks with the result count as you type, which
-		// is most of what makes it feel like it is answering rather than
-		// redrawing.
-		Behavior on implicitHeight {
-			NumberAnimation { duration: Config.growIn; easing.type: Easing.OutBack; easing.overshoot: Config.growOvershoot }
-		}
-
 		width: implicitWidth
 		height: implicitHeight
 
-		// The island's morph: a pill at the top edge grows down into the
-		// card, the content fades and settles in, and it all folds back up
-		// into the pill on close.
 		Morph {
 			id: morph
 			anchors.fill: parent
-			open: root.morphOpen
-			anchorY: 0
+			open: Launcher.open
 
 			Panel {
 				id: cardPanel
@@ -1124,18 +1113,33 @@ PanelWindow {
 	// swallows the click that dismisses it so it never reaches the list below.
 	MouseArea {
 		anchors.fill: parent
-		visible: root.ctxRow !== null
+		visible: root.ctxRow !== null || ctxCard.showing
+		enabled: root.ctxRow !== null
 		acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 		onPressed: root.closeMenu()
 
-		Panel {
+		MorphCard {
 			id: ctxCard
 
+			open: root.ctxRow !== null
+
 			readonly property bool prompting: root.ctxMode !== "menu"
-			readonly property var items: root.ctxRow ? root.ctxItems() : []
+			// Both held on to while it fades out.
+			property var items: []
+			property var row: null
+			Connections {
+				target: root
+				function onCtxRowChanged() {
+					if (!root.ctxRow) return;
+					ctxCard.row = root.ctxRow;
+					ctxCard.items = root.ctxItems();
+				}
+			}
 
 			implicitWidth: prompting ? 360 : 220
 			implicitHeight: prompting ? 92 : items.length * 30 + Config.padding * 2
+			width: implicitWidth
+			height: implicitHeight
 
 			x: Math.max(8, Math.min(root.width - implicitWidth - 8, root.ctxAt.x))
 			y: Math.max(8, Math.min(root.height - implicitHeight - 8, root.ctxAt.y))
@@ -1218,7 +1222,7 @@ PanelWindow {
 					text: root.ctxMode === "copy" ? "Copy to (folder or new path)"
 						: root.ctxMode === "move" ? "Move to (folder or new path)"
 						: root.ctxMode === "rename" ? "New name"
-						: "Delete " + (root.ctxRow ? FileSearch.name(root.ctxRow.path) : "") + " forever?"
+						: "Delete " + (ctxCard.row ? FileSearch.name(ctxCard.row.path ?? "") : "") + " forever?"
 					color: root.ctxMode === "delete" ? "#e5484d" : Config.fgDim
 					font.pixelSize: Config.fontSize - 2
 					elide: Text.ElideMiddle

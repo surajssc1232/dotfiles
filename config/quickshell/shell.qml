@@ -4,6 +4,7 @@ import QtQml
 import Quickshell
 import qs
 import qs.modules
+import qs.widgets
 // Qualified: qs.services and qs.modules both define Launcher and Osd, and an
 // unqualified import makes "Launcher {}" below resolve to the singleton.
 import qs.services as Services
@@ -96,8 +97,9 @@ ShellRoot {
 
 	// Clipboard history, mapped only while open.
 	// Built only while in use; nothing of it is in memory otherwise.
+	Linger { id: clipboardLinger; on: Services.Clipboard.shown }
 	LazyLoader {
-		active: Services.Clipboard.shown
+		active: clipboardLinger.active
 
 		Variants {
 			model: Quickshell.screens
@@ -108,8 +110,9 @@ ShellRoot {
 
 	// Storage review, opened from the resources pill; mapped only while open.
 	// Built only while in use; nothing of it is in memory otherwise.
+	Linger { id: storageLinger; on: Services.Storage.shown }
 	LazyLoader {
-		active: Services.Storage.shown
+		active: storageLinger.active
 
 		Variants {
 			model: Quickshell.screens
@@ -120,8 +123,9 @@ ShellRoot {
 
 	// Right-click menu for the desktop icons, mapped only while open.
 	// Built only while in use; nothing of it is in memory otherwise.
+	Linger { id: desktopLinger; on: Services.Desktop.menuOpen }
 	LazyLoader {
-		active: Services.Desktop.menuOpen
+		active: desktopLinger.active
 
 		Variants {
 			model: Quickshell.screens
@@ -195,8 +199,9 @@ ShellRoot {
 
 	// Bluetooth pairing requests: accept, compare or type a code, or a PIN.
 	// Built only while a request is pending; nothing of it is in memory otherwise.
+	Linger { id: btLinger; on: Services.Bt.request !== null }
 	LazyLoader {
-		active: Services.Bt.request !== null
+		active: btLinger.active
 
 		Variants {
 			model: Quickshell.screens

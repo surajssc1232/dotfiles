@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -51,7 +50,8 @@ PanelWindow {
 		root.armedAll = false;
 	}
 
-	visible: Storage.shown
+	// Kept up until the card has faded out again.
+	visible: Storage.shown || card.showing
 
 	anchors {
 		top: true
@@ -63,11 +63,14 @@ PanelWindow {
 	exclusionMode: ExclusionMode.Ignore
 	color: "transparent"
 	focusable: true
+	// Clicks and keys are let go of the moment it is closed.
+	mask: Storage.shown ? null : nothing
+	Region { id: nothing }
 	// Stays open behind the launcher or clipboard: while one of them is up
 	// this drops a layer and lets go of the keyboard, so they can have it.
 	readonly property bool covered: Launcher.open || Clipboard.shown
 	WlrLayershell.layer: covered ? WlrLayer.Top : WlrLayer.Overlay
-	WlrLayershell.keyboardFocus: covered ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+	WlrLayershell.keyboardFocus: covered || !Storage.shown ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
 	WlrLayershell.namespace: "quickshell-storage"
 
 	onCoveredChanged: if (!covered && visible) root.takeFocus()
@@ -76,8 +79,6 @@ PanelWindow {
 		root.disarm();
 		if (root.visible) {
 			root.takeFocus();
-			intro.restart();
-			grow.play();
 		}
 	}
 
@@ -94,7 +95,7 @@ PanelWindow {
 		onPressed: Storage.hide()
 	}
 
-	Panel {
+	MorphCard {
 		id: card
 
 		// Under the pill that opened it, just below the floating bar like every
@@ -108,30 +109,7 @@ PanelWindow {
 		width: root.cardWidth
 		height: col.implicitHeight + Config.inset * 2
 
-		// Pops in on open, the same way the bar's menus do.
-		transformOrigin: Config.barAtBottom ? Item.Bottom : Item.Top
-
-		// The island's grow, played each time it is shown.
-		layer.enabled: !grow.settled
-		layer.effect: MultiEffect {
-			maskEnabled: true
-			maskSource: grow
-			maskThresholdMin: 0.5
-			maskSpreadAtMin: 1
-		}
-
-		// The island's morph: the card is cut to a pill that grows into it.
-		MorphMask {
-			id: grow
-			anchorY: Config.barAtBottom ? 1 : 0
-		}
-
-		ParallelAnimation {
-			id: intro
-
-			// Solid from the start, like the island: only its shape grows.
-			PropertyAction { target: card; property: "opacity"; value: 1 }
-		}
+		open: Storage.shown
 
 		MouseArea {
 			anchors.fill: parent

@@ -1363,7 +1363,7 @@ PanelWindow {
 			on: root.mode === "expanded"
 			// Fades in a beat after the pill has started growing, so the
 			// content does not squash into the small shape.
-			fadeDelay: 120
+			fadeDelay: 0
 
 			ColumnLayout {
 				anchors.fill: parent
@@ -2407,7 +2407,7 @@ PanelWindow {
 		Behavior on opacity {
 			SequentialAnimation {
 				PauseAnimation { duration: on ? fadeDelay : 0 }
-				NumberAnimation { duration: on ? 220 : 110; easing.type: Easing.OutCubic }
+				NumberAnimation { duration: on ? Config.growFadeIn : Config.growFadeOut; easing.type: Easing.OutCubic }
 			}
 		}
 
